@@ -95,7 +95,15 @@
 #   the whole manifest -- runs f2fs's compression release pass so those writes' reserved-but-unused
 #   blocks are freed back to the filesystem, then unmounts and closes it again. Opening a LUKS
 #   container needs its passphrase full stop -- there is no such thing as an unattended `luksOpen`
-#   -- so committing is, and must stay, a deliberate human act, never a timer. The container itself
+#   for a container NOTHING ELSE HAS OPENED. That qualifier matters, and an earlier draft of this
+#   header missed it: on a host whose initrd already unlocks every declared LUKS member from ONE
+#   operator passphrase (the kernel keyring caches it across the set), the vault can be declared
+#   as one more member and is open before userspace exists. `nixvault-update` adopts such a mapper
+#   instead of re-prompting, and closes only what it opened itself. The human act is then the ONE
+#   passphrase entry at boot -- which is the point; re-prompting for an already-open container is
+#   not extra security, it is a second tax on the same decision, and it is exactly what would
+#   block an unattended assemble->commit lifecycle on such a host. Committing remains a deliberate
+#   act either way. The container itself
 #   is never reformatted, and its filesystem is never rebuilt from scratch either; only the files
 #   that changed are ever rewritten. This is the whole reason nixvault-create and nixvault-update
 #   are two different tools instead of one idempotent one -- they have completely different
@@ -286,7 +294,7 @@ let
       rm -rf "$staging"
       install -d -m 0700 "$staging"
 
-      ${lib.optionalString (activeGeneratedCategories != [ ]) ''
+      ${lib.optionalString (activeGeneratedCategories != [ ] && cfg.luksVolumes != [ ]) ''
         echo "nixvault-assemble: generating LUKS header backups and the device-role map..."
         install -d -m 0700 "$staging/luksHeaderBackups"
         install -d -m 0700 "$staging/deviceRoleMap"
@@ -296,6 +304,32 @@ let
           cryptsetup luksHeaderBackup "${v.device}" --header-backup-file "$staging/luksHeaderBackups/${v.name}.img"
           printf '%s\t%s\n' "${v.name}" "${v.device}" >> "$staging/deviceRoleMap/device-role-map.txt"
         '') cfg.luksVolumes}
+      ''}
+
+      ${lib.optionalString (activeGeneratedCategories != [ ] && cfg.importHeaderBackups != [ ]) ''
+        # IMPORT rather than generate -- this host does not have the disks (see
+        # importHeaderBackups' own description). A missing source is FATAL, not skipped:
+        # silently staging an empty header directory produces a vault that looks like a
+        # recovery path and is not, which is precisely the failure mode this module's
+        # staleness alarm exists to catch.
+        echo "nixvault-assemble: importing pre-generated LUKS header backups..."
+        install -d -m 0700 "$staging/luksHeaderBackups"
+        install -d -m 0700 "$staging/deviceRoleMap"
+        ${lib.concatMapStringsSep "\n" (src: ''
+          if [ ! -d "${src}" ]; then
+            echo "nixvault-assemble: header import source '${src}' does not exist or is not a directory" >&2
+            exit 1
+          fi
+          echo "  <- ${src}"
+          cp -a --no-preserve=ownership "${src}"/. "$staging/luksHeaderBackups/"
+        '') cfg.importHeaderBackups}
+        # A role map may travel alongside the headers; move it to its own category if so.
+        if [ -e "$staging/luksHeaderBackups/device-role-map.txt" ]; then
+          mv "$staging/luksHeaderBackups/device-role-map.txt" "$staging/deviceRoleMap/"
+        fi
+        n=$(find "$staging/luksHeaderBackups" -type f -name '*.img' | wc -l)
+        [ "$n" -gt 0 ] || { echo "nixvault-assemble: imported 0 header files -- refusing to stage an empty recovery core" >&2; exit 1; }
+        echo "nixvault-assemble: imported $n header backup(s)"
       ''}
 
       ${lib.concatMapStringsSep "\n" (cat: ''
@@ -394,14 +428,59 @@ let
 
       ${kernelFloorGuard}
 
-      echo "nixvault-update: opening $device as /dev/mapper/$mapper -- you will be asked for the passphrase."
-      cryptsetup open "$device" "$mapper"
+      # ADOPT AN ALREADY-OPEN CONTAINER RATHER THAN DEMANDING THE PASSPHRASE AGAIN.
+      #
+      # "There is no such thing as an unattended luksOpen" (this file's header) is true
+      # of a container nothing else has opened -- and misses the deployment this vault
+      # is actually built for. On a host whose initrd already unlocks every declared
+      # LUKS member from ONE operator passphrase (the kernel keyring caches it across
+      # the whole set), the vault can be declared as one more member. It is then open
+      # before userspace exists, and this tool has nothing left to unlock.
+      #
+      # That is the difference between "committing must be a deliberate human act" --
+      # true, and unchanged -- and "committing must re-prompt". The human act is the
+      # ONE passphrase entry at boot. Re-prompting for a container that is already open
+      # is not extra security, it is a second tax on the same decision, and it is what
+      # blocks the whole unattended assemble->commit lifecycle on such a host.
+      #
+      # WE CLOSE ONLY WHAT WE OPENED, and on a chain-open host that means WE NEVER
+      # CLOSE IT AT ALL -- the container is opened once by the initrd and then simply
+      # stays open for the life of the boot. That is the intended steady state, not a
+      # leak to be tidied up later:
+      #
+      #   an unattended commit that closes the container has destroyed its own next
+      #   run. There is no secret available to reopen it -- that is the entire premise
+      #   of passphrase-only -- so the first timer firing would succeed, tear the
+      #   mapper down, and every firing after it would find nothing to adopt and no
+      #   console to prompt on. The vault would stop tracking the fleet silently,
+      #   which is precisely the failure this module exists to prevent.
+      #
+      # The alternatives were considered and are all worse HERE: a keyfile or a
+      # TPM-sealed second keyslot would allow unattended reopen, but both put the
+      # unlock path back on the machine whose loss this vault is meant to survive, and
+      # a PCR-sealed slot is silently invalidated by a routine firmware update. Close-
+      # on-idle is the same problem wearing a hat -- "reopen" still needs the secret.
+      #
+      # Holding it open costs a dm-crypt mapping and leaves the plaintext reachable by
+      # root on a running box. That is not new exposure: root there already reads the
+      # age keys, the Secure Boot PKI and every LUKS header at their SOURCE paths --
+      # this vault is a copy of material that host already holds in the clear. What the
+      # container protects is the MEDIUM once it is unplugged, in a drawer, or in
+      # transit. Closing it on a live host defends nothing and breaks the lifecycle.
+      opened_here=0
+      if [ -e "/dev/mapper/$mapper" ]; then
+        echo "nixvault-update: /dev/mapper/$mapper is already open (initrd or a prior unlock) -- adopting it, no passphrase needed."
+      else
+        echo "nixvault-update: opening $device as /dev/mapper/$mapper -- you will be asked for the passphrase."
+        cryptsetup open "$device" "$mapper"
+        opened_here=1
+      fi
 
       mnt="$(mktemp -d)"
       cleanup() {
         umount "$mnt" 2>/dev/null || true
         rmdir "$mnt" 2>/dev/null || true
-        cryptsetup close "$mapper" 2>/dev/null || true
+        [ "$opened_here" = 1 ] && cryptsetup close "$mapper" 2>/dev/null || true
       }
       trap cleanup EXIT
 
@@ -435,7 +514,13 @@ let
 
       umount "$mnt"
       rmdir "$mnt"
-      cryptsetup close "$mapper"
+      # Same rule as the trap: close ONLY what this tool opened. On a host where the
+      # initrd chain-opened the container off the operator's single boot passphrase,
+      # closing it here would tear the vault down after the first commit and every
+      # later one would find it gone -- turning an unattended lifecycle into a silent
+      # one-shot. (The trap was guarded first and this line was missed; the symptom was
+      # exactly that: adoption logged correctly, mapper absent afterwards.)
+      [ "$opened_here" = 1 ] && cryptsetup close "$mapper" || true
       trap - EXIT
 
       date -u +%s > "${cfg.stateDirectory}/last-written-timestamp"
@@ -649,6 +734,37 @@ in
       '';
     };
 
+    importHeaderBackups = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      example = [ "/var/lib/fleet-luks-headers" ];
+      description = ''
+        Directories of ALREADY-GENERATED LUKS header backups to stage into this vault,
+        instead of producing them locally from `luksVolumes`.
+
+        WHY THIS EXISTS. `luksHeaderBackups` is a GENERATED category: it is produced at
+        assemble time by running `cryptsetup luksHeaderBackup` against `luksVolumes`,
+        which only works on the host that physically has those disks. That makes a
+        SECOND vault on a DIFFERENT machine -- the whole point of failure-domain
+        diversity, since a disaster taking the primary host also takes the medium
+        plugged into it -- structurally unable to carry the fleet's headers. It would
+        hold keys and a runbook and nothing that actually recovers a volume.
+
+        A host that sets this stages the supplied directories verbatim into the
+        `luksHeaderBackups` category. The headers then live INSIDE that host's own
+        container, so they remain available after the machine that generated them is
+        gone -- which is the entire reason to put them somewhere else.
+
+        The path only has to be readable AT ASSEMBLE TIME, while both machines are
+        alive. It may perfectly well be an NFS mount from the very host being protected;
+        once committed, the copy inside this vault is independent of it.
+
+        Mutually exclusive with a non-empty `luksVolumes` -- see the assertion. One host
+        generates, another imports; a host doing both would produce two sets of headers
+        in one directory with no way to tell which is authoritative.
+      '';
+    };
+
     sources = lib.genAttrs staticCategories mkSourceOption;
 
     schedule.onCalendar = lib.mkOption {
@@ -661,6 +777,27 @@ in
       type = lib.types.bool;
       default = true;
       description = "Run nixvault-assemble automatically on a timer (and once at boot), so the staged manifest never drifts far from nixvault.sources.* and nixvault.luksVolumes. Turn off on a host that stages the manifest by some other means, or that wants full manual control over when assembly happens. Never affects nixvault-update, which always requires the operator to run it, on purpose.";
+    };
+
+    commit.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Run nixvault-update automatically on a timer, committing the staged manifest into
+        the vault without an operator present.
+
+        OFF by default, and only correct on a host where the vault's LUKS container is
+        ALREADY OPEN -- i.e. one whose initrd unlocks every declared member from a single
+        operator passphrase, with the vault declared as one of them. There, the human act
+        is the one passphrase entry at boot, and re-prompting per commit is a second tax
+        on the same decision.
+
+        On any other host this timer is useless rather than dangerous: nixvault-update
+        refuses to prompt from a unit with no console and exits non-zero, so the commit
+        simply does not happen and the failure is visible. It can never silently write a
+        vault the operator did not authorise, and it never opens the container itself --
+        it only adopts one that is already open.
+      '';
     };
 
     staleness.maxAgeDays = lib.mkOption {
@@ -709,6 +846,21 @@ in
 
     assertions = [
       {
+        assertion = !(cfg.luksVolumes != [ ] && cfg.importHeaderBackups != [ ]);
+        message = ''
+          nixvault.luksVolumes and nixvault.importHeaderBackups are both non-empty. Pick one.
+
+          They are two answers to the same question -- "where do this vault's LUKS header
+          backups come from" -- and doing both writes two sets into one directory with no
+          way to tell which is authoritative. A header that looks like a recovery path and
+          is not is the exact failure this module's staleness alarm exists to catch.
+
+          GENERATE (luksVolumes) on the host that physically has the disks. IMPORT
+          (importHeaderBackups) on a second host whose whole purpose is to hold a copy
+          somewhere the first host's disaster does not reach.
+        '';
+      }
+      {
         assertion = cfg.tier != null;
         message = ''
           nixvault.enable is true but nixvault.tier is unset. There is no default and there never
@@ -755,6 +907,30 @@ in
     };
 
     systemd.timers.nixvault-assemble = lib.mkIf cfg.assemble.enable {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = cfg.schedule.onCalendar;
+        Persistent = true;
+      };
+    };
+
+    # Unattended commit -- ONLY meaningful where the container is already open (see
+    # commit.enable). The unit deliberately does NOT provide a passphrase by any means:
+    # if the mapper is absent, nixvault-update's own `cryptsetup open` has no console,
+    # fails, and the unit fails loudly. That is the intended behaviour -- a missing
+    # unlock must surface, never be worked around with a keyfile.
+    systemd.services.nixvault-commit = lib.mkIf cfg.commit.enable {
+      description = "nixvault: commit the staged manifest into the (already-open) vault";
+      after = [ "nixvault-assemble.service" "local-fs.target" ];
+      wants = [ "nixvault-assemble.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${updateScript}/bin/nixvault-update";
+        StandardInput = "null";
+      };
+    };
+
+    systemd.timers.nixvault-commit = lib.mkIf cfg.commit.enable {
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnCalendar = cfg.schedule.onCalendar;
