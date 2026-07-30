@@ -1,7 +1,7 @@
 #
 # modules/nixvault.nix -- a small, passphrase-only recovery vault, built on the host it protects.
 #
-# THE GAP THIS CLOSES. Every other piece of encrypted storage on a fleet has an unlock path that
+# THE GAP THIS CLOSES. Every other piece of encrypted storage has an unlock path that
 # depends on the machine it lives on: a TPM that seals to firmware measurements, a keyfile that
 # sits on the same disk, an initrd that only exists on that one box. All of that is exactly backwards
 # for the one artifact whose entire job is surviving the day a machine's own unlock path is gone --
@@ -29,20 +29,26 @@
 # format it rides alongside) and synced into incrementally by every `nixvault-update` after that --
 # see THE LIFECYCLE below for what "synced into incrementally" actually means.
 #
-# f2fs's mount recipe (`lib/f2fs-vault-opts.nix`) is VENDORED, not invented, from the sibling
-# nixnas project's own field-proven store recipe (its `modules/lib/f2fs-store-mount-opts.nix` +
-# `modules/boot/disk.nix`'s mkfs invocation, `docs/STORAGE.md` §§4-6) -- and f2fs is the RIGHT
-# choice here even though that sibling's own rescue SLOT deliberately rejected it. The reason it
-# was wrong there is that f2fs's fs-mode compression reserves UNCOMPRESSED blocks until an
-# explicit `release_cblocks` pass runs, which bites hard when ingesting a whole closure in one
-# shot into a partition with almost no headroom to spare. This vault is the opposite shape of
-# write entirely: a small payload (the tier budgets are 500 MiB / 4096 MiB) landing on a device
-# sized with roughly TEN TIMES that headroom, written incrementally -- one changed file at a time
-# -- with a release pass run after every commit, not deferred to some later maintenance window.
-# The accounting gate f2fs's reservation-until-release behavior creates never gets anywhere near
-# full on this container. Do not "fix" this by arguing back to squashfs; the slow-flash problem
-# squashfs actually had (whole-volume rewrites) is the one f2fs solves, and the tight-partition
-# problem f2fs actually had (in the rescue SLOT) simply does not exist here.
+# f2fs's mount recipe is consumed from nixfs (`nixfsCatalogue.filesystems.f2fs.compression` --
+# see nixfs's lib/catalogue.nix for the per-flag rationale), the SAME field-proven recipe
+# nixnas's own USB store uses (its `modules/boot/disk.nix` mkfs invocation, `docs/STORAGE.md`
+# §§4-6) -- and f2fs is the RIGHT choice here even though nixnas's own rescue SLOT deliberately
+# rejected it. The reason it was wrong there is that f2fs's fs-mode compression reserves
+# UNCOMPRESSED blocks until an explicit `release_cblocks` pass runs, which bites hard when
+# ingesting a whole closure in one shot into a partition with almost no headroom to spare. This
+# vault is the opposite shape of write entirely: a small payload (the tier budgets are 500 MiB /
+# 4096 MiB) landing on a device sized with roughly TEN TIMES that headroom, written incrementally
+# -- one changed file at a time -- with a release pass run after every commit, not deferred to
+# some later maintenance window. The accounting gate f2fs's reservation-until-release behavior
+# creates never gets anywhere near full on this container. Do not "fix" this by arguing back to
+# squashfs; the slow-flash problem squashfs actually had (whole-volume rewrites) is the one f2fs
+# solves, and the tight-partition problem f2fs actually had (in the rescue SLOT) simply does not
+# exist here. THIS RECIPE IS ONE, SHARED FACT, NOT A SECOND COPY: it used to be vendored here
+# (`lib/f2fs-vault-opts.nix`, a byte-for-byte copy of nixnas's own list) specifically so it
+# "cannot quietly drift" -- true, but the fix for a copy drifting is not a second copy, it is no
+# copy; nixfs is the one place this now lives, and if this vault's own write pattern ever needed
+# a genuinely different flag, that would be a parameter passed at THIS call site, never a second
+# variant sitting inside nixfs's own data.
 #
 # COMPRESSION HERE IS A WRITE-SPEED WIN, NOT A CAPACITY ONE -- say so here so nobody later
 # "optimises" it away by pointing at the tier budgets and asking why a vault this small needs
@@ -52,9 +58,13 @@
 # options in the name of "simplifying" this module -- that would trade a free win for none.
 #
 # THE KERNEL FLOOR THIS RELIES ON: f2fs's release/reserve `i_blocks` accounting only becomes
-# correct on kernel >= 6.12 (see `docs/STORAGE.md` §5's own citation trail on the sibling project).
-# That project gets this floor for free from an unrelated dependency -- its ZFS pools force a
-# recent-enough kernel regardless of f2fs. nixvault has no such freebie: it is not tied to any
+# correct on kernel >= 6.12 -- `requiredKernel`, read from the SAME nixfs recipe as the mkfs/mount
+# facts above (`nixfsCatalogue.filesystems.f2fs.compression.requiredKernel`; see nixfs's own
+# lib/catalogue.nix for the citation trail: release-cblocks decoupled from the VFS immutable bit
+# since 5.14, a compressed-block SPOR fix ~6.7, this accounting fix ~6.12). nixnas's sibling
+# project gets this floor for free from an unrelated dependency -- its ZFS pools force a
+# recent-enough kernel regardless of f2fs, and it now asserts as much at eval time
+# (`modules/boot/kernel.nix`). nixvault has no such freebie: it is not tied to any
 # other subsystem's kernel cap, so it checks the running kernel explicitly, by name, at the one
 # moment it matters (immediately before `nixvault-create` formats the filesystem, and immediately
 # before `nixvault-update` mounts it) rather than assuming whatever kernel happens to be running
@@ -135,7 +145,7 @@
 #   proxy for "the container already holds this". A mismatch means the manifest has moved on since
 #   the last commit -- content drift, not merely age -- and `nixvault-verify` says so in as many
 #   words: run nixvault-update. `staleness.alertCommand` is a deliberate escape hatch rather than a
-#   hardcoded channel: a public module cannot know which fleet's paging system to call.
+#   hardcoded channel: a public module cannot know which operator's paging system to call.
 #
 # THE PACKING PIPELINE (nixvault-assemble): rm -rf the staging directory, re-populate it (generated
 # categories from `cryptsetup luksHeaderBackup` against `nixvault.luksVolumes`; static categories
@@ -148,7 +158,7 @@
 # never itself be copied anywhere -- only the LUKS container is meant to travel.
 #
 # OFFSITE COPIES ARE THE ONE PLACE THE PASSPHRASE-ONLY TRADE DOES NOT SURVIVE CONTACT. Because
-# `nixvault.luksVolumes` and the sops keys put the fleet's OWN recovery material inside the vault,
+# `nixvault.luksVolumes` and the sops keys put the operator's OWN recovery material inside the vault,
 # a copy that leaves this machine still carrying the reused passphrase keyslot hands whoever has it
 # an offline-attackable copy of that recovery material -- offline meaning at leisure, forever, no
 # lockout, no rate limit. `nixvault-export-offsite` exists for exactly this: it re-wraps a COPY with
@@ -161,7 +171,15 @@
 #   OWNED : the tier (`nixvault.tier`, no default -- a per-host capacity fact, the same shape as
 #           nixram's level), the manifest selection and its packing (`nixvault-assemble`), the
 #           create/update/verify/export lifecycle tools, and the timers that keep the staged image
-#           fresh.
+#           fresh. ALSO OWNED: the TRANSPORT that gets a remote host's already-published LUKS
+#           header backups onto local disk for a second vault to import
+#           (`nixvault.headerBackupPull` -- a signed rsync/ssh pull, never NFS or any other
+#           unauthenticated channel). Generating those backups in the first place is NOT this
+#           module's job (see the next NOT below); this module owns only fetching what some other
+#           host already produced.
+#   NOT   : producing a LUKS header backup at all -- that is the publishing host's own domain
+#           (e.g. nixluks's `headerBackup.destination`/`.schedule`). `nixvault.luksVolumes` is the
+#           one exception, and only on the host that physically owns those disks.
 #   NOT   : partitioning, formatting, or sizing the target device -- `nixvault.device` is a fact
 #           this module asserts and builds against, never something it creates. Provisioning that
 #           device is a disk-layout tool's job, same boundary nixboot draws around the ESP.
@@ -199,6 +217,20 @@
 # zswap/oomd surface (which genuinely does need a NixOS-only escape hatch on one backend -- see
 # that project's own system-manager/ split for the case where "one file" is NOT the honest answer).
 #
+# `nixfsCatalogue` is a plain closure argument, partially applied by flake.nix at import time
+# (`import ./modules/nixvault.nix { nixfsCatalogue = nixfs.lib.catalogue; }`) — never
+# `_module.args`. A module-argument name is a GLOBAL namespace shared with anything else composed
+# alongside this module, and nixnas (a sibling appliance-adjacent flake, also consuming nixfs's
+# own catalogue) picked the exact same argument name for the exact same reason — correct in each
+# flake alone, and a hard "defined multiple times" eval failure the one time a consumer composed
+# both (infra's mkNixnas). `_module.args` merges with `mergeOneOption`, which rejects a second
+# definition even when the two values are identical, so no `inputs.follows` pin could have fixed
+# that either. Partial application closes over the value before it ever becomes a module argument
+# at all, ruling the collision out by construction: this file is a function of `nixfsCatalogue`
+# first, and ONLY THEN a NixOS/system-manager module of `{ config, lib, pkgs, ... }` — the module
+# system never calls the outer function, so it never has a chance to inject the standard module
+# args into it either.
+{ nixfsCatalogue }:
 { config, lib, pkgs, ... }:
 
 let
@@ -206,18 +238,22 @@ let
   manifest = import ../lib/manifest.nix { };
   inherit (manifest) tiers tierNames categoryNames staticCategories generatedCategories;
 
-  # The f2fs recipe, vendored unchanged from the sibling nixnas project -- see
-  # lib/f2fs-vault-opts.nix's own header for exactly what each flag does and why.
-  f2fsOpts = import ../lib/f2fs-vault-opts.nix;
+  # THE f2fs compression recipe -- ONE, canonical copy, owned by nixfs (the filesystem domain)
+  # and consumed here as plain data, never vendored. See nixfs's lib/catalogue.nix
+  # (filesystems.f2fs.compression) for the per-flag rationale; `nixfsCatalogue` reaches this
+  # module as a plain, partially-applied argument (see the header above), not a config read,
+  # because a recipe is a constant, not a per-host fact.
+  f2fsOpts = nixfsCatalogue.filesystems.f2fs.compression;
   f2fsMountOptionsStr = lib.concatStringsSep "," f2fsOpts.mountOptions;
 
-  # THE KERNEL FLOOR release_cblocks needs -- see this module's own "THE KERNEL FLOOR" header
-  # section for why this is a runtime check, not a Nix `assertions` entry: this module owns no
-  # `boot.*` surface on either backend it exports to, and system-manager in particular has no
-  # `boot.kernelPackages` to force at eval time. `uname -r` is exactly as meaningful on a foreign
-  # system-manager host as on NixOS -- it names the kernel the script is ACTUALLY about to run
-  # f2fs operations under, which is the only thing that matters here.
-  requiredKernel = "6.12";
+  # THE KERNEL FLOOR release_cblocks needs -- read from the SAME nixfs recipe as the mkfs/mount
+  # facts above. See this module's own "THE KERNEL FLOOR" header section for why this is a
+  # runtime check, not a Nix `assertions` entry: this module owns no `boot.*` surface on either
+  # backend it exports to, and system-manager in particular has no `boot.kernelPackages` to
+  # force at eval time. `uname -r` is exactly as meaningful on a foreign system-manager host as
+  # on NixOS -- it names the kernel the script is ACTUALLY about to run f2fs operations under,
+  # which is the only thing that matters here.
+  requiredKernel = f2fsOpts.requiredKernel;
   kernelFloorGuard = ''
     running_kernel="$(uname -r)"
     oldest="$(printf '%s\n%s\n' "${requiredKernel}" "$running_kernel" | sort -V | head -n1)"
@@ -326,6 +362,26 @@ let
   # entries are broken, the same friendliness the top-level `tier`/`device` assertions already
   # give instead of a raw "value is null but a string was expected" trace.
   luksVolumesMissingDevice = map (v: v.name) (builtins.filter (v: v.device == null) cfg.luksVolumes);
+
+  headerPullNames = map (p: p.name) cfg.headerBackupPull;
+
+  # The TRANSPORT half of importHeaderBackups: a real rsync/ssh invocation, parameterised per
+  # entry (remote host, key, paths). Unlike the manifest-staging scripts below there is no single
+  # shared script here -- one pkgs.writeShellApplication PER declared pull, named for its own
+  # entry so an operator can run it by hand (`nixvault-header-pull-<name>`) exactly like every
+  # other nixvault tool. See headerBackupPull's own option description for the full "why rsync
+  # over ssh, never NFS" reasoning.
+  mkHeaderPullScript = p: pkgs.writeShellApplication {
+    name = "nixvault-header-pull-${p.name}";
+    runtimeInputs = [ pkgs.rsync pkgs.openssh pkgs.coreutils ];
+    text = ''
+      set -euo pipefail
+      install -d -m 0700 "${p.localPath}"
+      rsync -a --delete \
+        -e "ssh -i ${p.sshKeyFile} -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+        "${p.remoteUser}@${p.remoteHost}:${p.remotePath}" "${p.localPath}/"
+    '';
+  };
 
   # A content fingerprint of an entire directory tree -- every file's path AND its content hash,
   # folded into one digest -- needs no LUKS access and no image built first to compute. Shared,
@@ -512,7 +568,7 @@ let
       #   run. There is no secret available to reopen it -- that is the entire premise
       #   of passphrase-only -- so the first timer firing would succeed, tear the
       #   mapper down, and every firing after it would find nothing to adopt and no
-      #   console to prompt on. The vault would stop tracking the fleet silently,
+      #   console to prompt on. The vault would drift out of sync silently,
       #   which is precisely the failure this module exists to prevent.
       #
       # The alternatives were considered and are all worse HERE: a keyfile or a
@@ -551,14 +607,15 @@ let
       # own header). Plain rsync (never --inplace: a changed file is written to a NEW temp file
       # and renamed over the old one, so an already-released compressed file is never rewritten
       # IN PLACE -- the one write pattern f2fs's release_cblocks leaves EIO/EPERM-blocked, see
-      # lib/f2fs-vault-opts.nix). --checksum, not mtime/size, because a GENERATED category (a
-      # fresh `cryptsetup luksHeaderBackup` run) gets a brand-new mtime on every nixvault-assemble
+      # nixfs's lib/catalogue.nix (filesystems.f2fs.compression). --checksum, not mtime/size,
+      # because a GENERATED category (a fresh `cryptsetup luksHeaderBackup` run) gets a
+      # brand-new mtime on every nixvault-assemble
       # even when its content has not actually changed -- mtime-based comparison would wrongly
       # treat that as a change and rewrite it every single commit, defeating the entire point.
       echo "nixvault-update: syncing the staged manifest in -- only files that actually changed are written..."
       rsync -a --delete --checksum "$staging"/ "$mnt"/
 
-      echo "nixvault-update: releasing this commit's reserved-but-unused compressed blocks back to the filesystem (idempotent -- already-released files are a harmless no-op; see lib/f2fs-vault-opts.nix)..."
+      echo "nixvault-update: releasing this commit's reserved-but-unused compressed blocks back to the filesystem (idempotent -- already-released files are a harmless no-op; see nixfs's lib/catalogue.nix, filesystems.f2fs.compression)..."
       sync
       find "$mnt" -xdev -type f -print0 | xargs -0 -r -n1 f2fs_io release_cblocks >/dev/null 2>&1 || true
       sync
@@ -746,7 +803,7 @@ in
         Defaults from `nixvault.deviceFromLayout` when that names a `nixstorage.layout` image with
         a "luks"-role partition (see that option). Still genuinely host-specific with NO default of
         its own beyond that, the same as nixboot's ESP location: a real device path here would be
-        exactly the kind of fleet detail a public module must never guess or invent on its own. On a
+        exactly the kind of host-specific detail a public module must never guess or invent on its own. On a
         host that carves its vault partition some other way, or that has no `nixstorage.layout` at
         all, state this directly -- nixvault only ever asserts it ends up set and builds its tools
         against it; it never partitions or sizes anything itself.
@@ -855,19 +912,19 @@ in
       default = [ ];
       example = [{ name = "example-root"; device = "/dev/disk/by-id/example-encrypted-root"; }];
       description = ''
-        Every LUKS-encrypted volume this vault should carry a header backup for -- fleet-wide, not
-        just whatever this particular host happens to own. A damaged header makes the data behind
+        Every LUKS-encrypted volume this vault should carry a header backup for -- across every
+        host, not just whatever this particular host happens to own. A damaged header makes the data behind
         it unrecoverable regardless of the passphrase, so this list is the vault's single
         highest-value payload; both tiers pack it unconditionally. No realistic example is given
         beyond the placeholder shape above, because a real device path here would be exactly the
-        fleet detail this repository must never carry.
+        host-specific detail this repository must never carry.
       '';
     };
 
     importHeaderBackups = lib.mkOption {
       type = lib.types.listOf lib.types.path;
       default = [ ];
-      example = [ "/var/lib/fleet-luks-headers" ];
+      example = [ "/var/lib/luks-headers" ];
       description = ''
         Directories of ALREADY-GENERATED LUKS header backups to stage into this vault,
         instead of producing them locally from `luksVolumes`.
@@ -877,7 +934,7 @@ in
         which only works on the host that physically has those disks. That makes a
         SECOND vault on a DIFFERENT machine -- the whole point of failure-domain
         diversity, since a disaster taking the primary host also takes the medium
-        plugged into it -- structurally unable to carry the fleet's headers. It would
+        plugged into it -- structurally unable to carry the other hosts' headers. It would
         hold keys and a runbook and nothing that actually recovers a volume.
 
         A host that sets this stages the supplied directories verbatim into the
@@ -892,6 +949,101 @@ in
         Mutually exclusive with a non-empty `luksVolumes` -- see the assertion. One host
         generates, another imports; a host doing both would produce two sets of headers
         in one directory with no way to tell which is authoritative.
+      '';
+    };
+
+    headerBackupPull = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption {
+            type = lib.types.str;
+            example = "primary";
+            description = ''
+              A short, unique identifier for this pull -- becomes its systemd service and timer
+              name (`nixvault-header-pull-<name>`). Distinct entries need distinct names even
+              when this list holds only one.
+            '';
+          };
+
+          remoteHost = lib.mkOption {
+            type = lib.types.str;
+            description = "The publishing host -- an address or name ssh(1) can resolve on its own; never resolved or validated by this module.";
+          };
+
+          remoteUser = lib.mkOption {
+            type = lib.types.str;
+            default = "root";
+            description = "Remote user the pull connects as -- the identity the remote's forced-command key is bound to server-side, not a privilege choice made here.";
+          };
+
+          remotePath = lib.mkOption {
+            type = lib.types.str;
+            description = ''
+              Directory on the remote host to pull from, verbatim -- the same directory that
+              host's own `nixluks.headerBackup.destination` resolves its per-volume files under.
+              A trailing slash matters to rsync exactly as it always does: with one, this
+              directory's CONTENTS land in `localPath`; without one, a copy of the directory
+              itself is nested inside it. State it exactly as the remote publishes it.
+            '';
+          };
+
+          sshKeyFile = lib.mkOption {
+            type = lib.types.path;
+            description = ''
+              Private key for this pull. Already present on disk -- generated and deployed out
+              of band, never by this module (a header-pull key is exactly the kind of secret
+              nixvault itself never touches or manages). Confined server-side to a forced
+              `rsync --server --sender` over exactly `remotePath`, with `restrict` (no shell, no
+              forwarding, no pty) -- a key that can only read the one directory it exists to
+              read.
+            '';
+          };
+
+          localPath = lib.mkOption {
+            type = lib.types.path;
+            description = ''
+              Where the pulled files land locally. List this SAME path in
+              `nixvault.importHeaderBackups` to actually stage them into the vault -- this option
+              only gets the bytes onto local disk, it does not make `nixvault-assemble` read
+              them. The two are kept separate rather than auto-linked: a silently-injected import
+              path is exactly the kind of inference this module's option surface never does.
+            '';
+          };
+
+          schedule = lib.mkOption {
+            type = lib.types.str;
+            default = "daily";
+            description = "systemd OnCalendar= cadence for this pull. Independent of nixvault.schedule.onCalendar -- ordered ahead of nixvault-assemble by Before=, not by sharing a timer.";
+          };
+        };
+      });
+      default = [ ];
+      example = [{
+        name = "example-publisher";
+        remoteHost = "example-publisher.lan";
+        remotePath = "/var/lib/example/luks-headers/";
+        sshKeyFile = "/root/.ssh/id_ed25519_headerpull";
+        localPath = "/var/lib/nixvault-pulled-headers";
+      }];
+      description = ''
+        ONE-WAY, signed pulls of already-published LUKS header backups from a remote host that
+        owns disks this vault cannot reach -- the TRANSPORT half of `importHeaderBackups` (see
+        that option): getting bytes onto local disk is this option's job, staging them into the
+        vault is `importHeaderBackups`' own. Generation stays the publishing host's job (that
+        host's own `nixluks.headerBackup.destination`/`.schedule`); this module has no opinion on
+        how that side is built, only on how to fetch what it already produced.
+
+        Uses rsync over ssh, deliberately never NFS or any other unauthenticated transport -- a
+        LUKS header is the KDF-wrapped master key plus every keyslot, offline-attackable with no
+        rate limit by anyone who can read it, so the pull is both authenticated (a dedicated,
+        forced-command key) and encrypted in transit, landing in a directory this module creates
+        0700 before the first pull.
+
+        Ordered BEFORE nixvault-assemble whenever that timer is enabled
+        (`nixvault.assemble.enable`), so a failed pull surfaces as a failed assemble --
+        `nixvault-assemble` already refuses to stage zero header files from an empty
+        `importHeaderBackups` directory rather than produce a vault that looks like a recovery
+        path and is not, and this is the identical refusal one step upstream.
       '';
     };
 
@@ -945,7 +1097,7 @@ in
         whenever a staleness check OR a content-drift check fails -- see nixvault-verify's own
         compare step (staged content vs. what nixvault-update last actually committed). Left unset
         by default and only ever logged to the journal, because a public module cannot know which
-        fleet's paging or notification channel to call -- point this at whatever the consuming host
+        operator's paging or notification channel to call -- point this at whatever the consuming host
         already uses.
       '';
     };
@@ -970,134 +1122,183 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    nixvault.manifestCategories = activeTier.categories;
-    nixvault.budgetMiB = activeTier.budgetMiB;
+  # mkMerge, not one plain attrset: the header-pull fragment below assigns `systemd.services` and
+  # `systemd.timers` wholesale (built from a runtime list via lib.listToAttrs), which the Nix
+  # parser cannot merge with the dotted `systemd.services.nixvault-assemble = ...` style bindings
+  # above at parse time -- a literal attribute path and a dynamically-computed one at the same key
+  # are not the same kind of definition, even though both are entirely valid NixOS config
+  # fragments on their own. lib.mkMerge defers the merge to eval time, where the module system
+  # already knows how to combine two attrsets that both touch `systemd.services`.
+  config = lib.mkIf cfg.enable (lib.mkMerge [
+    {
+      nixvault.manifestCategories = activeTier.categories;
+      nixvault.budgetMiB = activeTier.budgetMiB;
 
-    assertions = [
-      {
-        assertion = !(cfg.luksVolumes != [ ] && cfg.importHeaderBackups != [ ]);
-        message = ''
-          nixvault.luksVolumes and nixvault.importHeaderBackups are both non-empty. Pick one.
+      assertions = [
+        {
+          assertion = !(cfg.luksVolumes != [ ] && cfg.importHeaderBackups != [ ]);
+          message = ''
+            nixvault.luksVolumes and nixvault.importHeaderBackups are both non-empty. Pick one.
 
-          They are two answers to the same question -- "where do this vault's LUKS header
-          backups come from" -- and doing both writes two sets into one directory with no
-          way to tell which is authoritative. A header that looks like a recovery path and
-          is not is the exact failure this module's staleness alarm exists to catch.
+            They are two answers to the same question -- "where do this vault's LUKS header
+            backups come from" -- and doing both writes two sets into one directory with no
+            way to tell which is authoritative. A header that looks like a recovery path and
+            is not is the exact failure this module's staleness alarm exists to catch.
 
-          GENERATE (luksVolumes) on the host that physically has the disks. IMPORT
-          (importHeaderBackups) on a second host whose whole purpose is to hold a copy
-          somewhere the first host's disaster does not reach.
-        '';
-      }
-      {
-        assertion = cfg.tier != null;
-        message = ''
-          nixvault.enable is true but nixvault.tier is unset. There is no default and there never
-          will be an eval-time guess -- how much this host can spare for a vault is a per-host
-          capacity fact, the same shape as nixram.level. Pick one of: ${lib.concatStringsSep ", " tierNames}.
-        '';
-      }
-      {
-        assertion = cfg.device != null;
-        message = ''
-          nixvault.enable is true but nixvault.device is unset. This is genuinely host-specific --
-          the block device or pre-sized file this vault's LUKS container lives in or will be
-          created in -- and nixvault will not guess it. Either state it directly, or set
-          nixvault.deviceFromLayout to a nixstorage.layout image with a "luks"-role partition.
-        '';
-      }
-      {
-        assertion = (lib.length (lib.unique luksVolumeNames)) == (lib.length luksVolumeNames);
-        message = "nixvault.luksVolumes has duplicate 'name' entries -- each name becomes a header-backup filename and a device-role-map row, so it must be unique. Got: ${lib.concatStringsSep ", " luksVolumeNames}.";
-      }
-      {
-        # Friendlier than the raw "value is null but a string was expected" trace this would
-        # otherwise fail with -- the same reasoning the tier/device assertions above already
-        # apply, extended to the per-entry default that fromDisk now contributes.
-        assertion = luksVolumesMissingDevice == [ ];
-        message = ''
-          nixvault.luksVolumes has entrie(s) with no resolvable device: ${lib.concatStringsSep ", " luksVolumesMissingDevice}.
+            GENERATE (luksVolumes) on the host that physically has the disks. IMPORT
+            (importHeaderBackups) on a second host whose whole purpose is to hold a copy
+            somewhere the first host's disaster does not reach.
+          '';
+        }
+        {
+          assertion = cfg.tier != null;
+          message = ''
+            nixvault.enable is true but nixvault.tier is unset. There is no default and there never
+            will be an eval-time guess -- how much this host can spare for a vault is a per-host
+            capacity fact, the same shape as nixram.level. Pick one of: ${lib.concatStringsSep ", " tierNames}.
+          '';
+        }
+        {
+          assertion = cfg.device != null;
+          message = ''
+            nixvault.enable is true but nixvault.device is unset. This is genuinely host-specific --
+            the block device or pre-sized file this vault's LUKS container lives in or will be
+            created in -- and nixvault will not guess it. Either state it directly, or set
+            nixvault.deviceFromLayout to a nixstorage.layout image with a "luks"-role partition.
+          '';
+        }
+        {
+          assertion = (lib.length (lib.unique luksVolumeNames)) == (lib.length luksVolumeNames);
+          message = "nixvault.luksVolumes has duplicate 'name' entries -- each name becomes a header-backup filename and a device-role-map row, so it must be unique. Got: ${lib.concatStringsSep ", " luksVolumeNames}.";
+        }
+        {
+          assertion = (lib.length (lib.unique headerPullNames)) == (lib.length headerPullNames);
+          message = "nixvault.headerBackupPull has duplicate 'name' entries -- each name becomes a systemd unit name, so it must be unique. Got: ${lib.concatStringsSep ", " headerPullNames}.";
+        }
+        {
+          # Friendlier than the raw "value is null but a string was expected" trace this would
+          # otherwise fail with -- the same reasoning the tier/device assertions above already
+          # apply, extended to the per-entry default that fromDisk now contributes.
+          assertion = luksVolumesMissingDevice == [ ];
+          message = ''
+            nixvault.luksVolumes has entrie(s) with no resolvable device: ${lib.concatStringsSep ", " luksVolumesMissingDevice}.
 
-          Each entry needs its device either stated directly, or resolved from that entry's own
-          fromDisk naming a nixstorage.disks.<name> entry. nixvault will not guess a whole-disk
-          path any more than it guesses its own nixvault.device.
-        '';
-      }
-    ];
+            Each entry needs its device either stated directly, or resolved from that entry's own
+            fromDisk naming a nixstorage.disks.<name> entry. nixvault will not guess a whole-disk
+            path any more than it guesses its own nixvault.device.
+          '';
+        }
+      ];
 
-    warnings = sourceCategoryOutsideTierWarnings;
+      warnings = sourceCategoryOutsideTierWarnings;
 
-    environment.systemPackages = [
-      assembleScript
-      createScript
-      updateScript
-      verifyScript
-    ] ++ lib.optional cfg.exportTool.enable exportScript;
+      environment.systemPackages = [
+        assembleScript
+        createScript
+        updateScript
+        verifyScript
+      ] ++ lib.optional cfg.exportTool.enable exportScript
+      ++ map mkHeaderPullScript cfg.headerBackupPull;
 
-    # nixvault-create and nixvault-update are deliberately absent from systemd entirely, the same
-    # posture as nixboot-enroll-sb: both need a human-known passphrase (a brand-new one for create,
-    # an existing one for update), and neither should ever be reachable from a timer, a oneshot, or
-    # anything else that could run unattended.
+      # nixvault-create and nixvault-update are deliberately absent from systemd entirely, the same
+      # posture as nixboot-enroll-sb: both need a human-known passphrase (a brand-new one for create,
+      # an existing one for update), and neither should ever be reachable from a timer, a oneshot, or
+      # anything else that could run unattended.
 
-    systemd.services.nixvault-assemble = lib.mkIf cfg.assemble.enable {
-      description = "nixvault: stage the manifest into a plain directory tree (no LUKS container touched)";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "local-fs.target" ];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${assembleScript}/bin/nixvault-assemble";
+      systemd.services.nixvault-assemble = lib.mkIf cfg.assemble.enable {
+        description = "nixvault: stage the manifest into a plain directory tree (no LUKS container touched)";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "local-fs.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${assembleScript}/bin/nixvault-assemble";
+        };
       };
-    };
 
-    systemd.timers.nixvault-assemble = lib.mkIf cfg.assemble.enable {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = cfg.schedule.onCalendar;
-        Persistent = true;
+      systemd.timers.nixvault-assemble = lib.mkIf cfg.assemble.enable {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = cfg.schedule.onCalendar;
+          Persistent = true;
+        };
       };
-    };
 
-    # Unattended commit -- ONLY meaningful where the container is already open (see
-    # commit.enable). The unit deliberately does NOT provide a passphrase by any means:
-    # if the mapper is absent, nixvault-update's own `cryptsetup open` has no console,
-    # fails, and the unit fails loudly. That is the intended behaviour -- a missing
-    # unlock must surface, never be worked around with a keyfile.
-    systemd.services.nixvault-commit = lib.mkIf cfg.commit.enable {
-      description = "nixvault: commit the staged manifest into the (already-open) vault";
-      after = [ "nixvault-assemble.service" "local-fs.target" ];
-      wants = [ "nixvault-assemble.service" ];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${updateScript}/bin/nixvault-update";
-        StandardInput = "null";
+      # Unattended commit -- ONLY meaningful where the container is already open (see
+      # commit.enable). The unit deliberately does NOT provide a passphrase by any means:
+      # if the mapper is absent, nixvault-update's own `cryptsetup open` has no console,
+      # fails, and the unit fails loudly. That is the intended behaviour -- a missing
+      # unlock must surface, never be worked around with a keyfile.
+      systemd.services.nixvault-commit = lib.mkIf cfg.commit.enable {
+        description = "nixvault: commit the staged manifest into the (already-open) vault";
+        after = [ "nixvault-assemble.service" "local-fs.target" ];
+        wants = [ "nixvault-assemble.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${updateScript}/bin/nixvault-update";
+          StandardInput = "null";
+        };
       };
-    };
 
-    systemd.timers.nixvault-commit = lib.mkIf cfg.commit.enable {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = cfg.schedule.onCalendar;
-        Persistent = true;
+      systemd.timers.nixvault-commit = lib.mkIf cfg.commit.enable {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = cfg.schedule.onCalendar;
+          Persistent = true;
+        };
       };
-    };
 
-    systemd.services.nixvault-verify = {
-      description = "nixvault: warn if the staged manifest or the on-disk vault contents are stale, or if the manifest has drifted from what is committed";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "nixvault-assemble.service" ];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${verifyScript}/bin/nixvault-verify";
+      systemd.services.nixvault-verify = {
+        description = "nixvault: warn if the staged manifest or the on-disk vault contents are stale, or if the manifest has drifted from what is committed";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "nixvault-assemble.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${verifyScript}/bin/nixvault-verify";
+        };
       };
-    };
 
-    systemd.timers.nixvault-verify = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = cfg.schedule.onCalendar;
-        Persistent = true;
+      systemd.timers.nixvault-verify = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = cfg.schedule.onCalendar;
+          Persistent = true;
+        };
       };
-    };
-  };
+    }
+
+    # The header-pull transport -- one service/timer PER declared entry, ordered ahead of
+    # nixvault-assemble (when that timer runs at all) so a failed pull surfaces as a failed
+    # assemble rather than a silently-stale import directory. See headerBackupPull's own option
+    # description for the full reasoning. A separate mkMerge fragment (see the comment on
+    # `config` above) because these two keys are built wholesale from a runtime list rather than
+    # named as literal dotted paths, which the parser cannot combine with the fragment above.
+    {
+      systemd.services = lib.listToAttrs (map
+        (p: {
+          name = "nixvault-header-pull-${p.name}";
+          value = {
+            description = "nixvault: pull published LUKS header backups from ${p.remoteHost} (read-only, forced-command key)";
+            before = lib.optional cfg.assemble.enable "nixvault-assemble.service";
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${mkHeaderPullScript p}/bin/nixvault-header-pull-${p.name}";
+            };
+          };
+        })
+        cfg.headerBackupPull);
+
+      systemd.timers = lib.listToAttrs (map
+        (p: {
+          name = "nixvault-header-pull-${p.name}";
+          value = {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = p.schedule;
+              Persistent = true;
+            };
+          };
+        })
+        cfg.headerBackupPull);
+    }
+  ]);
 }
