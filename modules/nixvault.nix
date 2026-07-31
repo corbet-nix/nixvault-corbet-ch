@@ -43,12 +43,9 @@
 # creates never gets anywhere near full on this container. Do not "fix" this by arguing back to
 # squashfs; the slow-flash problem squashfs actually had (whole-volume rewrites) is the one f2fs
 # solves, and the tight-partition problem f2fs actually had (in the rescue SLOT) simply does not
-# exist here. THIS RECIPE IS ONE, SHARED FACT, NOT A SECOND COPY: it used to be vendored here
-# (`lib/f2fs-vault-opts.nix`, a byte-for-byte copy of nixnas's own list) specifically so it
-# "cannot quietly drift" -- true, but the fix for a copy drifting is not a second copy, it is no
-# copy; nixfs is the one place this now lives, and if this vault's own write pattern ever needed
-# a genuinely different flag, that would be a parameter passed at THIS call site, never a second
-# variant sitting inside nixfs's own data.
+# exist here. THIS RECIPE IS ONE, SHARED FACT, NOT A SECOND COPY: nixfs is the one place it lives,
+# and if this vault's own write pattern ever needed a genuinely different flag, that would be a
+# parameter passed at THIS call site, never a second variant sitting inside nixfs's own data.
 #
 # COMPRESSION HERE IS A WRITE-SPEED WIN, NOT A CAPACITY ONE -- say so here so nobody later
 # "optimises" it away by pointing at the tier budgets and asking why a vault this small needs
@@ -105,8 +102,8 @@
 #   the whole manifest -- runs f2fs's compression release pass so those writes' reserved-but-unused
 #   blocks are freed back to the filesystem, then unmounts and closes it again. Opening a LUKS
 #   container needs its passphrase full stop -- there is no such thing as an unattended `luksOpen`
-#   for a container NOTHING ELSE HAS OPENED. That qualifier matters, and an earlier draft of this
-#   header missed it: on a host whose initrd already unlocks every declared LUKS member from ONE
+#   for a container NOTHING ELSE HAS OPENED. That qualifier matters: on a host whose initrd already
+#   unlocks every declared LUKS member from ONE
 #   operator passphrase (the kernel keyring caches it across the set), the vault can be declared
 #   as one more member and is open before userspace exists. `nixvault-update` adopts such a mapper
 #   instead of re-prompting, and closes only what it opened itself. The human act is then the ONE
@@ -118,14 +115,6 @@
 #   that changed are ever rewritten. This is the whole reason nixvault-create and nixvault-update
 #   are two different tools instead of one idempotent one -- they have completely different
 #   relationships to the passphrase.
-#
-#   (CORRECTED HERE having once been stated wrong: an earlier draft of the design record this
-#   module implements claimed updates need "no secret at all: luksOpen -> dd -> luksClose". That
-#   is false -- `luksOpen` needs the passphrase every time -- and the record itself now says so;
-#   see nixrescue.md §7.3's own correction. This module was already built the right way round
-#   before that record caught up: assemble unattended, commit attended, never the reverse. That
-#   correction is exactly as true of the f2fs-based commit above as it was of the old dd-a-squashfs
-#   one -- swapping the payload format never touched which half of the lifecycle needs the secret.)
 #
 #   STALENESS IS NOT COSMETIC HERE, and neither is DRIFT. A header backup or key that predates a
 #   passphrase change looks exactly like a working recovery path and is not one. `nixvault-verify`
@@ -147,10 +136,17 @@
 #   words: run nixvault-update. `staleness.alertCommand` is a deliberate escape hatch rather than a
 #   hardcoded channel: a public module cannot know which operator's paging system to call.
 #
-# THE PACKING PIPELINE (nixvault-assemble): rm -rf the staging directory, re-populate it (generated
-# categories from `cryptsetup luksHeaderBackup` against `nixvault.luksVolumes`; static categories
-# from whatever paths `nixvault.sources.<category>` names). Unlike the old squashfs pipeline,
-# nothing is built here -- the staged directory tree IS the thing `nixvault-update` later `rsync`s
+# THE PACKING PIPELINE (nixvault-assemble): populate a SCRATCH SIBLING of the staging directory
+# (generated categories from `cryptsetup luksHeaderBackup` against `nixvault.luksVolumes`; static
+# categories from whatever paths `nixvault.sources.<category>` names), then rename it over the live
+# tree as the very last step. Never populated in place: every copy is unguarded and the script is
+# `set -e`, so one renamed or unreadable source aborts it partway -- and `nixvault-update` mirrors
+# this tree with `rsync --delete`, so a truncated tree does not merely fail, it DELETES the missing
+# categories from the container on the next commit. Building aside and publishing atomically means
+# a failed assemble leaves the last successful manifest exactly where it was. `nixvault-update`
+# independently re-derives the tree's hash and refuses to commit anything that does not match
+# `staged-hash`, so neither half relies on the other being correct. Nothing is built here -- the
+# staged directory tree IS the thing `nixvault-update` later `rsync`s
 # into the container, verbatim. The staged tree sits in plaintext in `stateDirectory` until
 # `nixvault-update` syncs it in; that is a live-host-local duplicate of material this host already
 # holds in plaintext somewhere (the sources it was copied from), not a new exposure, and
@@ -220,17 +216,16 @@
 # `nixfsCatalogue` is a plain closure argument, partially applied by flake.nix at import time
 # (`import ./modules/nixvault.nix { nixfsCatalogue = nixfs.lib.catalogue; }`) — never
 # `_module.args`. A module-argument name is a GLOBAL namespace shared with anything else composed
-# alongside this module, and nixnas (a sibling appliance-adjacent flake, also consuming nixfs's
-# own catalogue) picked the exact same argument name for the exact same reason — correct in each
-# flake alone, and a hard "defined multiple times" eval failure the one time a consumer composed
-# both (infra's mkNixnas). `_module.args` merges with `mergeOneOption`, which rejects a second
-# definition even when the two values are identical, so no `inputs.follows` pin could have fixed
-# that either. Partial application closes over the value before it ever becomes a module argument
-# at all, ruling the collision out by construction: this file is a function of `nixfsCatalogue`
-# first, and ONLY THEN a NixOS/system-manager module of `{ config, lib, pkgs, ... }` — the module
-# system never calls the outer function, so it never has a chance to inject the standard module
-# args into it either.
-{ nixfsCatalogue }:
+# alongside this module, and a sibling appliance flake consuming the same nixfs catalogue picked
+# the identical argument name for the identical reason — correct alone, a hard "defined multiple
+# times" eval failure the moment a consumer composes both. `_module.args` merges with
+# `mergeOneOption`, which rejects a second definition even when the two values are identical, so
+# no `inputs.follows` pin could have fixed that either. Partial application closes over the value
+# before it ever becomes a module argument at all, ruling the collision out by construction: this
+# file is a function of `nixfsCatalogue` first, and ONLY THEN a NixOS/system-manager module of
+# `{ config, lib, pkgs, ... }` — the module system never calls the outer function, so it never has
+# a chance to inject the standard module args into it either.
+{ nixfsCatalogue, probeFact, collectProbes }:
 { config, lib, pkgs, ... }:
 
 let
@@ -287,14 +282,41 @@ let
   #   carves or formats it -- so each entry resolves from its own `fromDisk` against
   #   `nixstorage.disks.<name>` instead, the plain disk table, not a partition layout.
   #
-  # Both reads are entirely defensive (`config.nixstorage… or { }`), exactly as nixstorage's own
-  # reconciler.nix reads `config.nixid.posix.identities or { }`: importing nixvault WITHOUT
-  # nixstorage's layout or disks modules -- or without nixstorage at all -- evaluates fine as
-  # long as `device` and each `luksVolumes[].device` are then given directly. The two reads are
-  # independent of each other: a host may use one, both, or neither. Direction is one-way in
-  # both cases -- nixstorage gains no knowledge of nixvault, ever.
-  nsImages = config.nixstorage.layout.images or { };
-  nsDisks = config.nixstorage.disks or { };
+  # Both reads go through `lib.probeFact` (consumed from nixhost's own `lib/facts.nix` via this
+  # repo's `nixhost` flake input, closed over as this module's own outer `{ probeFact,
+  # collectProbes }:` argument -- see flake.nix's own input comment)
+  # rather than a bare `config.nixstorage… or { }`: importing nixvault WITHOUT nixstorage's layout
+  # or disks modules -- or without nixstorage at all -- still evaluates fine as long as `device`
+  # and each `luksVolumes[].device` are then given directly. What the bare form could not do is
+  # tell "nixstorage not imported here" apart from "nixstorage IS imported, but `layout.images` or
+  # `disks` itself moved or was renamed underneath this exact read" -- both used to land on the
+  # identical `{ }` fallback, silently, which is exactly the drifted-device-path incident this
+  # file's own header describes one layer up (a rescue stick moving from sdr to sdq): a rename
+  # here would be just as invisible as nixstorage never having been imported, and a nixvault-create
+  # or nixvault-update run would go on resolving `deviceFromLayout`/`fromDisk` against nothing,
+  # silently. `config.warnings` (`nixstorageFactWarnings` below) is now the only thing that would
+  # ever tell anyone -- see `checks/default.nix`'s `fact-wiring/*` group for the proof. The two
+  # reads are independent of each other: a host may use one, both, or neither. Direction is
+  # one-way in both cases -- nixstorage gains no knowledge of nixvault, ever.
+  nixstorageLayoutImagesProbe = probeFact {
+    inherit config;
+    namespace = "nixstorage.layout";
+    path = [ "images" ];
+    fallback = { };
+  };
+  nixstorageDisksProbe = probeFact {
+    inherit config;
+    namespace = "nixstorage.disks";
+    path = [ ];
+    fallback = { };
+  };
+  nsImages = nixstorageLayoutImagesProbe.value;
+  nsDisks = nixstorageDisksProbe.value;
+
+  nixstorageFactWarnings = (collectProbes [
+    nixstorageLayoutImagesProbe
+    nixstorageDisksProbe
+  ]).warnings;
 
   vaultSourceImage =
     if cfg.deviceFromLayout != null && nsImages ? "${cfg.deviceFromLayout}"
@@ -404,11 +426,32 @@ let
 
       ${treeHashFn}
 
-      staging="${cfg.stateDirectory}/stage"
+      # BUILD INTO A SIBLING, SWAP AT THE END -- never populate the live tree in place.
+      #
+      # This script is `set -e` and every copy below is unguarded, so ANY unreadable or
+      # renamed source path aborts it mid-populate. When the populate target was the live
+      # tree, and the live tree had already been `rm -rf`'d on the line above, that abort
+      # left the only copy of the manifest truncated at whichever source failed -- no old
+      # state to fall back to, because it had been deleted before the first copy ran.
+      #
+      # That is not a hypothetical. nixvault-update mirrors this tree with `rsync --delete`,
+      # and nothing orders it behind THIS script's exit status (`After=` is ordering, not a
+      # success condition). A single renamed source therefore silently deleted every
+      # category after it from the vault on the next commit -- the exact failure this
+      # module's staleness alarm exists to catch, arriving through the one path the alarm
+      # does not watch.
+      #
+      # So: `$staging` is now a scratch sibling, and `$final` is the live tree. The whole
+      # populate below is unchanged and still writes to `$staging`; only the last step
+      # publishes it. A failed run leaves `$final` exactly as the last SUCCESSFUL assemble
+      # left it, and the trap takes the scratch tree with it.
+      final="${cfg.stateDirectory}/stage"
+      staging="$final.new"
 
       install -d -m 0700 "${cfg.stateDirectory}"
       rm -rf "$staging"
       install -d -m 0700 "$staging"
+      trap 'rm -rf "$staging"' EXIT
 
       ${lib.optionalString (activeGeneratedCategories != [ ] && cfg.luksVolumes != [ ]) ''
         echo "nixvault-assemble: generating LUKS header backups and the device-role map..."
@@ -453,6 +496,29 @@ let
         install -d -m 0700 "$staging/${cat}"
         ${lib.concatMapStringsSep "\n" (src: ''cp -a --no-preserve=ownership "${src}" "$staging/${cat}/"'') cfg.sources.${cat}}
       '') activeStaticCategories}
+
+      # PUBLISH. Everything above succeeded, so this scratch tree is a complete manifest and
+      # may now replace the live one. Two renames rather than one: a directory cannot be
+      # renamed over a non-empty directory, so the outgoing tree steps aside first. That
+      # leaves a sub-millisecond window in which "$final" does not exist -- a concurrent
+      # nixvault-update lands on its own "no staged manifest" guard and exits non-zero
+      # without touching the container, which is the safe side of the race.
+      rm -rf "$final.old"
+      if [ -d "$final" ]; then
+        mv "$final" "$final.old"
+      fi
+      # `if !` rather than a bare mv: under `set -e` a bare failure would exit with the previous
+      # tree stranded at "$final.old" and NO live tree at all -- turning a rename failure into the
+      # very "there is no complete manifest" state this whole change exists to prevent. Put it
+      # back instead, and fail with the tree still intact.
+      if ! mv "$staging" "$final"; then
+        if [ -d "$final.old" ]; then mv "$final.old" "$final"; fi
+        echo "nixvault-assemble: could not publish the staged tree into $final -- the previous manifest has been left in place, unchanged." >&2
+        exit 1
+      fi
+      trap - EXIT
+      rm -rf "$final.old"
+      staging="$final"
 
       date -u +%s > "${cfg.stateDirectory}/last-assembled-timestamp"
 
@@ -539,6 +605,31 @@ let
 
       if [ ! -d "$staging" ] || [ ! -e "${cfg.stateDirectory}/staged-hash" ]; then
         echo "nixvault-update: no staged manifest at $staging -- run nixvault-assemble first." >&2
+        exit 1
+      fi
+
+      # THE TREE MUST BE THE ONE staged-hash DESCRIBES.
+      #
+      # "A staging directory exists" is not the same claim as "a complete assemble produced
+      # it", and the gap between the two is where this tool does its damage: the sync below
+      # is `rsync --delete`, so committing a tree that is missing categories DELETES them
+      # from the container. nixvault-assemble stamps staged-hash only after every source has
+      # been copied, so recomputing it here is an exact test of "this tree is a finished
+      # assemble" -- it catches an aborted run, a half-finished manual edit, and a tree that
+      # was truncated by anything else, all with the same comparison.
+      #
+      # Cheap next to what follows: rsync --checksum already reads every byte of this tree.
+      # nixvault_tree_hash is path-independent (it cd's in and finds '.'), so this compares
+      # equal across the assemble-time location and this one.
+      staged_recorded="$(cat "${cfg.stateDirectory}/staged-hash")"
+      staged_actual="$(nixvault_tree_hash "$staging")"
+      if [ "$staged_recorded" != "$staged_actual" ]; then
+        echo "nixvault-update: REFUSING TO COMMIT -- the staged manifest at $staging does not match staged-hash." >&2
+        echo "  recorded (last successful assemble): $staged_recorded" >&2
+        echo "  actual   (what is on disk now):      $staged_actual" >&2
+        echo "The tree has changed since the last assemble COMPLETED, so it is not known to be a full manifest." >&2
+        echo "Committing it would mirror it with --delete and drop whatever it is missing from the vault." >&2
+        echo "Run nixvault-assemble and fix whatever makes it fail before committing." >&2
         exit 1
       fi
 
@@ -830,9 +921,10 @@ in
         Which image describes THIS host's vault cannot be inferred -- a host may declare several
         layout images for entirely unrelated media -- so it is named rather than guessed. Leave
         null on a host that carves its vault partition some other way, or has no
-        `nixstorage.layout` at all; nixvault never imports nixstorage and reads it defensively
-        (`config.nixstorage.layout.images or { }`), so this is completely inert when nixstorage
-        is absent.
+        `nixstorage.layout` at all; nixvault never imports nixstorage and reads it through
+        `lib.probeFact` (`lib/facts.nix`), so this is completely inert when nixstorage is absent --
+        and warns, rather than staying just as inert, if nixstorage IS imported but
+        `layout.images` itself has moved.
       '';
     };
 
@@ -884,8 +976,9 @@ in
 
               Leave null on a host with no `nixstorage.disks` table at all, or that simply prefers
               to state the path directly; `device` then behaves exactly as before. nixvault never
-              imports nixstorage and reads it defensively (`config.nixstorage.disks or { }`), so
-              this is completely inert when nixstorage is absent.
+              imports nixstorage and reads it through `lib.probeFact` (`lib/facts.nix`), so this is
+              completely inert when nixstorage is absent -- and warns, rather than staying just as
+              inert, if nixstorage IS imported but `disks` itself has moved.
             '';
           };
 
@@ -1190,7 +1283,11 @@ in
         }
       ];
 
-      warnings = sourceCategoryOutsideTierWarnings;
+      # `sourceCategoryOutsideTierWarnings` is this module's own pre-existing warning; the fact
+      # probes' own warnings (state (c) on `nixstorage.layout.images`/`nixstorage.disks` -- see
+      # `nixstorageFactWarnings`'s own comment above) are appended, not a separate `warnings`
+      # definition, so neither ever silently drops the other.
+      warnings = sourceCategoryOutsideTierWarnings ++ nixstorageFactWarnings;
 
       environment.systemPackages = [
         assembleScript
