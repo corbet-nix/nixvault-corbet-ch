@@ -41,13 +41,13 @@
   # the role whose ids reach the image as PUID/PGID — the image still starts as root and drops
   # privileges itself, which is why no security context pins the user. The kubelet may own the
   # index, which is bounded; asking for the same on the snapshot tree is refused.
-  nixvault.archives.example-pages = {
+  nixvault.applications.example-pages = {
     app = "archivebox";
     version = "0.0.0";
     createNamespace = true;
     exposure = "nb";
     slot = 12;
-    identityRole = "example-archivist";
+    identity = "example-archivist";
     state.data = {
       claim = "example-pages-index";
       ownership = "kubelet";
@@ -58,7 +58,7 @@
   # The front of a three-workload stack this repository does not render: it names where the other two
   # are and nothing else about them. Joins the namespace above rather than anchoring a second one,
   # and carries a whole reference so two syncs of an identical tree run identical code.
-  nixvault.archives.example-videos = {
+  nixvault.applications.example-videos = {
     app = "tubearchivist";
     version = "0.0.0";
     image = "registry.example.com/example-org/example-videos:0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000";
@@ -72,13 +72,15 @@
     adopt = true;
     requires.index.endpoint = "http://example-index:9200";
     requires.queue.endpoint = "redis://example-queue:6379";
-    credentials.ELASTIC_PASSWORD = {
+    # Two variables, one Secret, and the key inside it differs from the variable name for both.
+    # A per-variable Secret override exists for the case where one of them comes from somewhere
+    # else; these do not, so they take the default and say only what is actually different.
+    credentials = {
       secret = "example-videos-credentials";
-      key = "index-password";
-    };
-    credentials.TA_PASSWORD = {
-      secret = "example-videos-credentials";
-      key = "admin-password";
+      keys = {
+        ELASTIC_PASSWORD = "index-password";
+        TA_PASSWORD = "admin-password";
+      };
     };
     # The archive tree was already an object in this imaginary cluster before the declaration
     # existed, under a name somebody typed by hand. Saying so renders the manifest that is already

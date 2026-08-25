@@ -124,7 +124,24 @@
       # through a renderer, not systemd units through a backend -- and the same subject, which is
       # why it lives here: an archive keeps the copy that outlives the original, and so does a
       # vault. Only one module in the class, so `.default` is honest rather than invented.
-      nixidyModules.nixvault = ./modules/cluster.nix;
+      # BUILT FROM THE GRAMMAR'S CONSUMER FACTORY rather than hand-written here. The translator this
+      # replaces was 802 lines, and almost none of it was about archives: the same addressing,
+      # image, port, state, probe and secret helpers appeared in a dozen sibling repositories, each
+      # copy ageing on its own.
+      #
+      # Four things this repository had worked out DID survive, by moving into the factory where
+      # every catalogue gets them: that idling is a correctness question rather than a preference,
+      # that an endpoint must name a service and never a literal address, that a nested mount whose
+      # key sorts before its parent silently hides the parent's data, and that a Secret is named
+      # per credential variable rather than one for all of them.
+      #
+      # What stays here is what archiving IS: which directories each keeper writes and which of
+      # them grows without bound, which variables carry credentials, which other workloads it has
+      # to be told the location of, and what each one tolerates being locked down to.
+      nixidyModules.nixvault = nixk3s.lib.mkConsumerModule {
+        namespace = "nixvault";
+        catalogue = self.lib.applications;
+      };
       nixidyModules.default = self.nixidyModules.nixvault;
 
       # The manifest, exposed so a consumer can inspect the tier/category shape without re-reading
@@ -133,7 +150,10 @@
 
       # The archive catalogue, same reason: what each one IS, inspectable without re-reading the
       # file and without composing the module.
-      lib.archives = (import ./lib/archives.nix { }).archives;
+      # `applications` rather than `archives`, because every catalogue repository in this family
+      # exports its cluster catalogue under that one name now -- a consumer assembling several of
+      # them should not have to learn a different noun per repository.
+      lib.applications = (import ./lib/archives.nix { }).archives;
 
       checks = forAllSystems (system:
         let

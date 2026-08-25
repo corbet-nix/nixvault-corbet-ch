@@ -53,11 +53,11 @@ let
     nixk3s.appPlatform.identities.example-archivist = { uid = 4242; gid = 4242; };
   };
   standalonePages = {
-    nixvault.archives.example-pages = {
+    nixvault.applications.example-pages = {
       app = "archivebox";
       version = "0.0.0";
       createNamespace = true;
-      identityRole = "example-archivist";
+      identity = "example-archivist";
       state.data.hostPath = "/example/state/pages-index";
       state.snapshots.hostPath = "/example/archive/pages";
     };
@@ -155,11 +155,11 @@ let
 
     # ── Unwritable, not merely refused ────────────────────────────────────────────────────────
     "software the catalogue does not hold is not a value this option has" =
-      !renders (with' { nixvault.archives.example-pages.app = "nonesuch"; });
+      !renders (with' { nixvault.applications.example-pages.app = "nonesuch"; });
 
     "a workload with no version is refused, because a floating tag is not a default anyone can pick" =
       !renders (target // aNamespace // {
-        nixvault.archives.x = { app = "archivebox"; };
+        nixvault.applications.x = { app = "archivebox"; };
       });
 
     "an archive with no namespace anywhere is refused" =
@@ -170,76 +170,80 @@ let
 
     # ── The guards, each with its message asserted ────────────────────────────────────────────
     "backing a directory the archive does not keep is refused" =
-      failsWith "must back every directory it keeps"
-        (with' { nixvault.archives.example-pages.state.nope.hostPath = "/example/nope"; });
+      failsWith "must back every directory it writes"
+        (with' { nixvault.applications.example-pages.state.nope.hostPath = "/example/nope"; });
 
     "leaving a directory it DOES keep unbacked is refused" =
-      failsWith "must back every directory it keeps"
-        (with' { nixvault.archives.example-videos.state = lib.mkForce { }; });
+      failsWith "must back every directory it writes"
+        (with' { nixvault.applications.example-videos.state = lib.mkForce { }; });
 
     "a directory backed by both a claim and a node path is refused" =
-      failsWith "never both and never neither"
-        (with' { nixvault.archives.example-pages.state.snapshots.claim = "example-claim"; });
+      failsWith "EXACTLY ONE of a claim"
+        (with' { nixvault.applications.example-pages.state.snapshots.claim = "example-claim"; });
 
     "renaming two directories onto one volume name is refused" =
-      failsWith "ONE name"
-        (with' { nixvault.archives.example-videos.state.cache.volumeName = "videos"; });
+      failsWith "onto one volume name"
+        (with' { nixvault.applications.example-videos.state.cache.volumeName = "videos"; });
 
     "handing a GROWING directory to the kubelet is refused" =
-      failsWith "hands a GROWING directory"
-        (with' { nixvault.archives.example-pages.state.snapshots.ownership = "kubelet"; });
+      failsWith "GROWS"
+        (with' { nixvault.applications.example-pages.state.snapshots.ownership = "kubelet"; });
 
     "leaving a workload it needs unnamed is refused" =
-      failsWith "must say where every workload it needs"
-        (with' { nixvault.archives.example-videos.requires = lib.mkForce { }; });
+      failsWith "is not told where to find"
+        (with' { nixvault.applications.example-videos.requires = lib.mkForce { }; });
 
     "reaching a workload it needs over the wrong protocol is refused" =
-      failsWith "wrong protocol"
-        (with' { nixvault.archives.example-videos.requires.queue.endpoint = "http://example-queue:6379"; });
+      failsWith "does not speak the protocol"
+        (with' { nixvault.applications.example-videos.requires.queue.endpoint = "http://example-queue:6379"; });
 
     "an endpoint that is a literal address is refused" =
-      failsWith "at a literal ADDRESS"
-        (with' { nixvault.archives.example-videos.requires.index.endpoint = "http://192.0.2.10:9200"; });
+      failsWith "literal ADDRESS"
+        (with' { nixvault.applications.example-videos.requires.index.endpoint = "http://192.0.2.10:9200"; });
 
     "leaving a credential the software requires unsourced is refused" =
-      failsWith "must source every credential"
+      failsWith "names no Secret to deliver"
         (with' {
-          nixvault.archives.example-videos.credentials = lib.mkForce {
-            ELASTIC_PASSWORD = { secret = "example-videos-credentials"; key = "index-password"; };
+          # One of the two variables covered and the other not -- the partial coverage a
+          # single-Secret vocabulary could not even express, let alone catch.
+          nixvault.applications.example-videos.credentials = lib.mkForce {
+            secret = null;
+            secrets.ELASTIC_PASSWORD = "example-videos-credentials";
+            keys.ELASTIC_PASSWORD = "index-password";
           };
         });
 
     "an archive that must be told its own URL and is not is refused" =
-      failsWith "must be told the URL it is reached at"
-        (with' { nixvault.archives.example-videos.publicUrl = lib.mkForce null; });
+      failsWith "has not been told what it is called"
+        (with' { nixvault.applications.example-videos.publicUrl = lib.mkForce null; });
 
     "an archive that has no use for a URL and is given one is refused" =
-      failsWith "has no use for one"
-        (with' { nixvault.archives.example-pages.publicUrl = "https://pages.example.com"; });
+      failsWith "reads no variable to carry one"
+        (with' { nixvault.applications.example-pages.publicUrl = "https://pages.example.com"; });
 
     "an archive told it lives at a literal address is refused" =
       failsWith "told it lives at a literal ADDRESS"
-        (with' { nixvault.archives.example-videos.publicUrl = lib.mkForce "https://198.51.100.7"; });
+        (with' { nixvault.applications.example-videos.publicUrl = lib.mkForce "https://198.51.100.7"; });
 
     "an image that reads its ids from the environment and is given no role is refused" =
-      failsWith "must name the role whose ids it runs under"
-        (with' { nixvault.archives.example-pages.identityRole = lib.mkForce null; });
+      failsWith "no identity is named for it to read"
+        (with' { nixvault.applications.example-pages.identity = lib.mkForce null; });
 
     "an image that can only be uid 0 and is given a role is refused" =
-      failsWith "has no way to be anyone else"
-        (with' { nixvault.archives.example-videos.identityRole = "example-archivist"; });
+      failsWith "can only START as uid 0"
+        (with' { nixvault.applications.example-videos.identity = "example-archivist"; });
 
     "an archive declared scale-to-zero is refused rather than warned about" =
-      failsWith "does its real work"
-        (with' { nixvault.archives.example-videos.scaling = "scale-to-zero"; });
+      failsWith "unsafe to idle"
+        (with' { nixvault.applications.example-videos.scaling = "scale-to-zero"; });
 
     "two archives anchoring one namespace is refused" =
       failsWith "Exactly one workload may create a namespace"
-        (with' { nixvault.archives.example-videos.createNamespace = true; });
+        (with' { nixvault.applications.example-videos.createNamespace = true; });
 
     "two archives on one slot is refused" =
-      failsWith "is claimed by 2 archives"
-        (with' { nixvault.archives.example-videos.slot = 12; });
+      failsWith "is claimed by 2 workloads"
+        (with' { nixvault.applications.example-videos.slot = 12; });
 
     # ── The warnings that are not refusals ────────────────────────────────────────────────────
     # A slot with nothing to range-check it, and a whole image reference that silently retires the
@@ -250,7 +254,7 @@ let
       lib.any (w: w.when && lib.hasInfix "by nothing for which RANGE" w.message) goodCfg.nixidy.warnings;
 
     "a whole image reference warns that the version beside it now chooses nothing" =
-      lib.any (w: w.when && lib.hasInfix "documentation only" w.message) goodCfg.nixidy.warnings;
+      lib.any (w: w.when && lib.hasInfix "now chooses nothing" w.message) goodCfg.nixidy.warnings;
 
     # A rename that puts a nested pair in the wrong order is the one place this module warns about
     # something it would rather refuse. The order is a property of the RENDERED object and pinning it
@@ -258,10 +262,10 @@ let
     # carry those names unadoptable, and the cure (delete and recreate a single-writer archive) is
     # worse than the disease it is guarding against.
     "renaming a directory so it sorts before the one that covers it warns, and still renders" =
-      let v = with' { nixvault.archives.example-pages.state.snapshots.volumeName = "aaa-archive"; }; in
+      let v = with' { nixvault.applications.example-pages.state.snapshots.volumeName = "aaa-archive"; }; in
       renders v
       && lib.any
-        (w: w.when && lib.hasInfix "sort the wrong way round" w.message)
+        (w: w.when && lib.hasInfix "stops being visible" w.message)
         (mkEnv v).config.nixidy.warnings;
 
     "and the same declaration under a name that sorts correctly warns about nothing of the kind" =

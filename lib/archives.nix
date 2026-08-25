@@ -103,9 +103,13 @@
       # THERE IS NO `capabilitiesDrop` HERE, AND THE ABSENCE IS THE DECISION. It archives a page by
       # driving a headless browser, which needs the capability set the image ships with. Dropping
       # them all is the usual hardening answer and it breaks this application.
-      security = {
+      # WHAT IT TOLERATES, as CLASSES rather than as a securityContext. The difference matters: a
+      # class is a fact about the software and cannot widen a pod no matter what it says, whereas
+      # a securityContext written here would be this file deciding what one cluster's pods carry.
+      # Whether these are stamped at all is the declaration's `harden`.
+      hardening = {
         seccomp = "RuntimeDefault";
-        allowPrivilegeEscalation = false;
+        privilegeEscalation = "never";
       };
 
       # NO READINESS BUDGET, and that is a decision rather than an omission. With the index kept
@@ -228,7 +232,10 @@
       # because they were tried there; nothing here has been verified against this image, and a
       # hardening term asserted without evidence is worse than an absent one — it reads as a
       # measurement.
-      security = { };
+      # NOTHING IT TOLERATES has been established. Not "it tolerates nothing" -- nobody has run it
+      # under a dropped capability set or a seccomp profile and confirmed it still works, and a
+      # class asserted without that is a guess that renders as a restriction.
+      hardening = null;
 
       # NO READINESS BUDGET, for the same reason it has no probe today: its first boot migrates the
       # search index, which takes as long as the index is big, and a probe with an ordinary failure
