@@ -38,7 +38,7 @@
     # flake and nixhost directly needs the equivalent `inputs.nixvault.inputs.nixhost.follows =
     # "nixhost"` to avoid locking two separate nixhost revisions side by side.
     nixhost = {
-      url = "github:julian-corbet/nixhost-corbet-ch";
+      url = "git+https://github.com/julian-corbet/nixhost-corbet-ch";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
