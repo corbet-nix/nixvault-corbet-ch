@@ -82,7 +82,7 @@ cluster rather than tools that run on the host:
   workloads it needs somebody else to run.
 - [`modules/cluster.nix`](modules/cluster.nix) is a translator, not a
   Kubernetes implementation. It defines into the
-  [nixk3s](https://github.com/julian-corbet/nixk3s-corbet-ch) app grammar and
+  [nixk3s](https://github.com/corbet-nix/nixk3s-corbet-ch) app grammar and
   renders no Kubernetes object of its own.
 
 The two halves of every fact are kept apart and neither can supply the other's:
@@ -118,10 +118,10 @@ a compressed, read-write f2fs filesystem instead: formatted once at
 actually changed.
 
 f2fs's compression mount recipe is consumed directly from
-[nixfs](https://github.com/julian-corbet/nixfs-corbet-ch)
+[nixfs](https://github.com/corbet-nix/nixfs-corbet-ch)
 (`lib.catalogue.filesystems.f2fs.compression`) — the one canonical copy of
 the same field-proven recipe the sibling
-[nixnas](https://github.com/julian-corbet/nixnas-corbet-ch) project's own
+[nixnas](https://github.com/corbet-nix/nixnas-corbet-ch) project's own
 store uses, never a second, independently-vendored copy. f2fs is the right
 choice here even though nixnas's own rescue SLOT deliberately rejected it:
 f2fs's fs-mode compression reserves *uncompressed* blocks until an explicit
@@ -175,7 +175,7 @@ imports = [ inputs.nixvault.systemManagerModules.default ];
 
 ```nix
 {
-  inputs.nixvault.url = "github:julian-corbet/nixvault-corbet-ch";
+  inputs.nixvault.url = "github:corbet-nix/nixvault-corbet-ch";
 
   outputs = { self, nixpkgs, nixvault, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
@@ -231,7 +231,7 @@ on purpose, because it needs the operator's passphrase.
 | `lib/archives.nix` | Pure data: the archive catalogue — what each archive is, wherever anyone runs it. No address, no path, no namespace, no credential. |
 | `modules/cluster.nix` | The cluster half: declare which archives run in the cluster, translate them into the nixk3s app grammar, and refuse a declaration whose half of a fact is missing. |
 | `examples/all/values.nix` | Placeholder values the cluster checks render. Nothing in it is real. |
-| *(no local `lib/facts.nix`)* | `lib.probeFact`/`lib.collectProbes` are consumed from [nixhost](https://github.com/julian-corbet/nixhost-corbet-ch)'s own `lib/facts.nix` via this repo's `nixhost` flake input (see `flake.nix`), not reinvented or vendored here. Distinguishes "nixstorage not composed" from "nixstorage composed but `layout.images`/`disks` renamed" for `nixvault.deviceFromLayout`/`luksVolumes[].fromDisk`'s own reads -- see nixhost's own header. |
+| *(no local `lib/facts.nix`)* | `lib.probeFact`/`lib.collectProbes` are consumed from [nixhost](https://github.com/corbet-nix/nixhost-corbet-ch)'s own `lib/facts.nix` via this repo's `nixhost` flake input (see `flake.nix`), not reinvented or vendored here. Distinguishes "nixstorage not composed" from "nixstorage composed but `layout.images`/`disks` renamed" for `nixvault.deviceFromLayout`/`luksVolumes[].fromDisk`'s own reads -- see nixhost's own header. |
 | `checks/` | Eval-time tests (including NixOS/system-manager backend parity), the real `pkgs.testers.nixosTest` lifecycle harness, and the cluster half's `cluster-eval` / `cluster-render` pair — all wired into `nix flake check`. |
 | `docs/index.md` | The design walkthrough: why passphrase-only, the create/update split, staleness, and the offsite-copy boundary. |
 | `experiments/` | Runnable trials with recorded results — see [`experiments/README.md`](experiments/README.md). |
@@ -240,23 +240,24 @@ on purpose, because it needs the operator's passphrase.
 ## Related projects
 
 Part of the same small, independently-usable NixOS module family:
-[nixram](https://github.com/julian-corbet/nixram-corbet-ch) (the VM-test
+[nixram](https://github.com/corbet-nix/nixram-corbet-ch) (the VM-test
 pattern this project's own `checks/lifecycle-vm-test.nix` copies),
-[nixboot](https://github.com/julian-corbet/nixboot-corbet-ch) (the
+[nixboot](https://github.com/corbet-nix/nixboot-corbet-ch) (the
 prose-option, one-knob-one-owner house style), and
-[nixnas](https://github.com/julian-corbet/nixnas-corbet-ch) (the sibling
+[nixnas](https://github.com/corbet-nix/nixnas-corbet-ch) (the sibling
 project whose USB store field-validated the same f2fs compression recipe
 this vault's own container uses — see "Why f2fs, not squashfs" above).
 nixvault has no dependency on nixram, nixboot, or nixnas — it is built to sit
 in front of any host, independent of whatever rescue layer or boot stance
 that host uses. The one real exception is
-[nixfs](https://github.com/julian-corbet/nixfs-corbet-ch) itself, a genuine
+[nixfs](https://github.com/corbet-nix/nixfs-corbet-ch) itself, a genuine
 flake input for exactly one thing: `lib.catalogue`, the data/module split
 this project's own `lib/manifest.nix` follows, and (since that recipe moved
 there) the one canonical copy of the f2fs mkfs/mount facts above — a
 lower-layer lib dependency, never nixfs's own NixOS module, which this
 project has no reason to install.
 
-## License
 
-[MIT License](LICENSE) &copy; 2026 Julian Corbet
+## Licence
+
+Outbound licence is `MIT OR Apache-2.0`. See `LICENSE-MIT` and `LICENSE-APACHE`; every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.

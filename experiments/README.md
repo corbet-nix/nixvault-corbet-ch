@@ -29,9 +29,9 @@ reopen-and-mount to read real staged content back, both failing directions
 a content-drift round trip (edit the source, re-assemble, confirm
 `nixvault-verify` detects the mismatch and alerts, confirm committing clears
 it). Same house pattern as
-[nixram](https://github.com/julian-corbet/nixram-corbet-ch)'s
+[nixram](https://github.com/corbet-nix/nixram-corbet-ch)'s
 `checks/swappiness-relief-vm-test.nix` and
-[nixrescue](https://github.com/julian-corbet/nixrescue-corbet-ch)'s
+[nixrescue](https://github.com/corbet-nix/nixrescue-corbet-ch)'s
 `checks/rescue-vm-test.nix`.
 
 **Outcome:** all fourteen subtests pass. The design correction in the

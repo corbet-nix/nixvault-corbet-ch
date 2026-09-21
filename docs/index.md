@@ -85,7 +85,7 @@ time, then synced into incrementally by `rsync` on every `nixvault-update`
 after that, so a commit only ever writes the files that actually changed.
 
 f2fs's own compression mount recipe is consumed directly from
-[nixfs](https://github.com/julian-corbet/nixfs-corbet-ch)
+[nixfs](https://github.com/corbet-nix/nixfs-corbet-ch)
 (`lib.catalogue.filesystems.f2fs.compression`), the one canonical copy of the
 same field-proven recipe a sibling project's own store uses — never a second,
 independently-vendored copy. f2fs is the right choice here even though that

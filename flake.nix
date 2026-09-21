@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 {
   description = "nixvault -- keeping the copy that outlives the original: a passphrase-only, per-host disaster-recovery vault (LUKS -> f2fs) built on the host it protects, and the archives that keep the web and the video somebody chose to save";
 
@@ -16,11 +17,11 @@
     # consumed as a lib value (`nixfs.lib.catalogue`), the same lower-layer-provides-a-lib category
     # as nixtest's own fixtures -- never nixfs's own nixosModules, which this module has no reason
     # to install.
-    nixfs.url = "github:julian-corbet/nixfs-corbet-ch";
+    nixfs.url = "github:corbet-nix/nixfs-corbet-ch";
     nixfs.inputs.nixpkgs.follows = "nixpkgs";
 
     # nixhost IS an input, for exactly one thing: `lib.probeFact`/`lib.collectProbes`
-    # (github:julian-corbet/nixhost-corbet-ch, `lib/facts.nix`) -- the shared, plain-function fix
+    # (github:corbet-nix/nixhost-corbet-ch, `lib/facts.nix`) -- the shared, plain-function fix
     # for the cross-namespace defensive-read defect class this module's own
     # `nixstorageLayoutImagesProbe`/`nixstorageDisksProbe` lean on (see nixhost's own
     # `lib/facts.nix` header). `probeFact`/`collectProbes` are closed over as plain function
@@ -38,7 +39,7 @@
     # flake and nixhost directly needs the equivalent `inputs.nixvault.inputs.nixhost.follows =
     # "nixhost"` to avoid locking two separate nixhost revisions side by side.
     nixhost = {
-      url = "git+https://github.com/julian-corbet/nixhost-corbet-ch";
+      url = "git+https://github.com/corbet-nix/nixhost-corbet-ch";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -63,7 +64,7 @@
     # cluster module through the REAL grammar and assert what comes out, rather than asserting that a
     # module which merely mentions `nixk3s.apps` evaluates.
     nixk3s = {
-      url = "git+https://github.com/julian-corbet/nixk3s-corbet-ch";
+      url = "git+https://github.com/corbet-nix/nixk3s-corbet-ch";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixidy.follows = "nixidy";
     };

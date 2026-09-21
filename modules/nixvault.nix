@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # modules/nixvault.nix -- a small, passphrase-only recovery vault, built on the host it protects.
 #
