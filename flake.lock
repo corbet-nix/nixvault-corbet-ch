@@ -228,17 +228,17 @@
         "system-manager": "system-manager"
       },
       "locked": {
+        "allRefs": true,
         "lastModified": 1785410351,
         "narHash": "sha256-3zhPu4P4vP/9yFj9duVh+BpZtX/xcyf935R1ZDltFA4=",
-        "owner": "corbet-nix",
-        "repo": "nixfs-corbet-ch",
         "rev": "535d7db1fd03207b7742dd20afeadf51e01f1726",
-        "type": "github"
+        "type": "git",
+        "url": "https://git.corbet.ch/corbet-nix/nixfs-corbet-ch.git"
       },
       "original": {
-        "owner": "corbet-nix",
-        "repo": "nixfs-corbet-ch",
-        "type": "github"
+        "allRefs": true,
+        "type": "git",
+        "url": "https://git.corbet.ch/corbet-nix/nixfs-corbet-ch.git"
       }
     },
     "nixhost": {
@@ -249,15 +249,17 @@
         "system-manager": "system-manager_2"
       },
       "locked": {
+        "allRefs": true,
         "lastModified": 1785466571,
         "narHash": "sha256-BfnFj865JuX2UqCWvhy7FPg/qKPziHzbYPTDV5KlUS8=",
         "rev": "60827e94a069b2bebe3e5c8a0ba7554fbb79c622",
         "type": "git",
-        "url": "https://github.com/corbet-nix/nixhost-corbet-ch"
+        "url": "https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git"
       },
       "original": {
+        "allRefs": true,
         "type": "git",
-        "url": "https://github.com/corbet-nix/nixhost-corbet-ch"
+        "url": "https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git"
       }
     },
     "nixidy": {
@@ -292,15 +294,17 @@
         ]
       },
       "locked": {
+        "allRefs": true,
         "lastModified": 1787946359,
         "narHash": "sha256-r7u8l+WuZ+GAeeBkiUPnnSonCnKsMtnKPFtgBDvl3WU=",
         "rev": "8d170666c49df02d366cdffc6d42c5e802cdb5b1",
         "type": "git",
-        "url": "https://github.com/corbet-nix/nixk3s-corbet-ch"
+        "url": "https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git"
       },
       "original": {
+        "allRefs": true,
         "type": "git",
-        "url": "https://github.com/corbet-nix/nixk3s-corbet-ch"
+        "url": "https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git"
       }
     },
     "nixpkgs": {
