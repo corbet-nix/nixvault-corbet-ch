@@ -216,7 +216,10 @@
       #   the index password — the same value the search index itself is started with, which is why
       #                        it is a shared credential rather than this application's own.
       #   the admin password — the password of the one account named above.
-      credentials = [ "ELASTIC_PASSWORD" "TA_PASSWORD" ];
+      credentials = [
+        "ELASTIC_PASSWORD"
+        "TA_PASSWORD"
+      ];
 
       # IT MUST BE TOLD THE URL IT IS REACHED AT. It builds absolute links with it, so a value that
       # is merely reachable from inside the cluster produces an archive whose links do not work from

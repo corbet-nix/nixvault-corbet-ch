@@ -29,14 +29,22 @@
 #      -- before this group existed, NEITHER read was exercised by any check in this file at all.
 #      The renamed case warns exactly once per fact, naming the option path, and never fails the
 #      build on its own.
-{ pkgs, lib, nixpkgs, system, nixvaultModule, systemManagerLib }:
+{
+  pkgs,
+  lib,
+  nixpkgs,
+  system,
+  nixvaultModule,
+  systemManagerLib,
+}:
 
 let
   manifest = import ../lib/manifest.nix { };
 
   sorted = lib.sort (a: b: a < b);
 
-  evalNixos = extraConfig:
+  evalNixos =
+    extraConfig:
     (import (nixpkgs + "/nixos/lib/eval-config.nix") {
       inherit system;
       modules = [
@@ -44,7 +52,10 @@ let
         extraConfig
         {
           boot.loader.grub.enable = false;
-          fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+          fileSystems."/" = {
+            device = "none";
+            fsType = "tmpfs";
+          };
           system.stateVersion = "25.05";
         }
       ];
@@ -53,7 +64,8 @@ let
   # NixOS enforces assertions when `system.build.toplevel` is forced, not on a bare read of
   # `config.assertions` (a passive list). `seq` reaches the wrapping throw without deep-forcing the
   # whole system closure.
-  nixosBuildFails = extraConfig:
+  nixosBuildFails =
+    extraConfig:
     !(builtins.tryEval (builtins.seq (evalNixos extraConfig).system.build.toplevel true)).success;
 
   check = name: ok: detail: { inherit name ok detail; };
@@ -72,13 +84,17 @@ let
   cfg-no-export = evalNixos (lib.recursiveUpdate validBase { nixvault.exportTool.enable = false; });
   cfg-no-assemble = evalNixos (lib.recursiveUpdate validBase { nixvault.assemble.enable = false; });
 
-  cfg-warn = evalNixos (lib.recursiveUpdate validBase {
-    nixvault.sources.knowledgeTree = [ "/example/knowledge-tree" ];
-  });
-  cfg-nowarn = evalNixos (lib.recursiveUpdate validBase {
-    nixvault.tier = "medium";
-    nixvault.sources.knowledgeTree = [ "/example/knowledge-tree" ];
-  });
+  cfg-warn = evalNixos (
+    lib.recursiveUpdate validBase {
+      nixvault.sources.knowledgeTree = [ "/example/knowledge-tree" ];
+    }
+  );
+  cfg-nowarn = evalNixos (
+    lib.recursiveUpdate validBase {
+      nixvault.tier = "medium";
+      nixvault.sources.knowledgeTree = [ "/example/knowledge-tree" ];
+    }
+  );
 
   # ── fact-wiring fixtures: `lib.probeFact` proven THROUGH the real modules/nixvault.nix ──────
   #
@@ -101,7 +117,9 @@ let
     };
   };
 
-  cfg-facts-nixstorage-faithful = evalNixos (lib.recursiveUpdate validBase { imports = [ nixstorageFaithfulStub ]; });
+  cfg-facts-nixstorage-faithful = evalNixos (
+    lib.recursiveUpdate validBase { imports = [ nixstorageFaithfulStub ]; }
+  );
 
   # THE DECOYS: nixstorage's real option surfaces, each renamed ONE AT A TIME. Composes the SAME
   # top-level `nixstorage` namespace the real sibling would (so `config ? nixstorage` reads true
@@ -132,8 +150,12 @@ let
     };
   };
 
-  cfg-facts-layout-renamed = evalNixos (lib.recursiveUpdate validBase { imports = [ nixstorageLayoutRenamedStub ]; });
-  cfg-facts-disks-renamed = evalNixos (lib.recursiveUpdate validBase { imports = [ nixstorageDisksRenamedStub ]; });
+  cfg-facts-layout-renamed = evalNixos (
+    lib.recursiveUpdate validBase { imports = [ nixstorageLayoutRenamedStub ]; }
+  );
+  cfg-facts-disks-renamed = evalNixos (
+    lib.recursiveUpdate validBase { imports = [ nixstorageDisksRenamedStub ]; }
+  );
 
   examplePull = {
     name = "example-publisher";
@@ -143,13 +165,17 @@ let
     localPath = "/var/lib/nixvault-pulled-headers";
   };
 
-  cfg-header-pull = evalNixos (lib.recursiveUpdate validBase {
-    nixvault.headerBackupPull = [ examplePull ];
-  });
-  cfg-header-pull-no-assemble = evalNixos (lib.recursiveUpdate validBase {
-    nixvault.assemble.enable = false;
-    nixvault.headerBackupPull = [ examplePull ];
-  });
+  cfg-header-pull = evalNixos (
+    lib.recursiveUpdate validBase {
+      nixvault.headerBackupPull = [ examplePull ];
+    }
+  );
+  cfg-header-pull-no-assemble = evalNixos (
+    lib.recursiveUpdate validBase {
+      nixvault.assemble.enable = false;
+      nixvault.headerBackupPull = [ examplePull ];
+    }
+  );
 
   toolNames = [
     "nixvault-assemble"
@@ -159,14 +185,14 @@ let
     "nixvault-export-offsite"
   ];
 
-  hasTool = cfg: name:
-    lib.any (p: lib.hasInfix name (p.name or "")) cfg.environment.systemPackages;
+  hasTool = cfg: name: lib.any (p: lib.hasInfix name (p.name or "")) cfg.environment.systemPackages;
 
   # ── system-manager backend -- proves modules/nixvault.nix's "ONE FILE, BOTH BACKENDS" claim ────
   # makeSystemConfig gates its entire return value on assertions passing (nix/lib.nix's
   # returnIfNoAssertions), so `.config` is unreachable when one fails -- a faithful match for what
   # a real `nix build .#systemConfigs.<host>` does, the same shape as nixfs's own evalSm.
-  evalSm = extraConfig:
+  evalSm =
+    extraConfig:
     (systemManagerLib.makeSystemConfig {
       modules = [
         nixvaultModule
@@ -177,212 +203,300 @@ let
 
   cfg-sm-small = evalSm validBase;
   cfg-sm-medium = evalSm (lib.recursiveUpdate validBase { nixvault.tier = "medium"; });
-  cfg-sm-header-pull = evalSm (lib.recursiveUpdate validBase {
-    nixvault.headerBackupPull = [ examplePull ];
-  });
+  cfg-sm-header-pull = evalSm (
+    lib.recursiveUpdate validBase {
+      nixvault.headerBackupPull = [ examplePull ];
+    }
+  );
 
   backendParityChecks = [
     (check "backend-parity/small-manifest-categories-match"
       (sorted cfg-sm-small.nixvault.manifestCategories == sorted cfg-small.nixvault.manifestCategories)
-      "system-manager: ${builtins.toJSON (sorted cfg-sm-small.nixvault.manifestCategories)}, NixOS: ${builtins.toJSON (sorted cfg-small.nixvault.manifestCategories)}")
+      "system-manager: ${builtins.toJSON (sorted cfg-sm-small.nixvault.manifestCategories)}, NixOS: ${builtins.toJSON (sorted cfg-small.nixvault.manifestCategories)}"
+    )
 
     (check "backend-parity/medium-manifest-categories-match"
       (sorted cfg-sm-medium.nixvault.manifestCategories == sorted cfg-medium.nixvault.manifestCategories)
-      "system-manager: ${builtins.toJSON (sorted cfg-sm-medium.nixvault.manifestCategories)}, NixOS: ${builtins.toJSON (sorted cfg-medium.nixvault.manifestCategories)}")
+      "system-manager: ${builtins.toJSON (sorted cfg-sm-medium.nixvault.manifestCategories)}, NixOS: ${builtins.toJSON (sorted cfg-medium.nixvault.manifestCategories)}"
+    )
 
     (check "backend-parity/budgetMiB-matches"
-      (cfg-sm-small.nixvault.budgetMiB == cfg-small.nixvault.budgetMiB
-        && cfg-sm-medium.nixvault.budgetMiB == cfg-medium.nixvault.budgetMiB)
-      "system-manager small=${toString cfg-sm-small.nixvault.budgetMiB}/medium=${toString cfg-sm-medium.nixvault.budgetMiB}, NixOS small=${toString cfg-small.nixvault.budgetMiB}/medium=${toString cfg-medium.nixvault.budgetMiB}")
+      (
+        cfg-sm-small.nixvault.budgetMiB == cfg-small.nixvault.budgetMiB
+        && cfg-sm-medium.nixvault.budgetMiB == cfg-medium.nixvault.budgetMiB
+      )
+      "system-manager small=${toString cfg-sm-small.nixvault.budgetMiB}/medium=${toString cfg-sm-medium.nixvault.budgetMiB}, NixOS small=${toString cfg-small.nixvault.budgetMiB}/medium=${toString cfg-medium.nixvault.budgetMiB}"
+    )
 
     (check "backend-parity/all-five-tools-present-on-system-manager-too"
       (lib.all (n: hasTool cfg-sm-small n) toolNames)
-      "missing under system-manager: ${builtins.toJSON (lib.filter (n: !(hasTool cfg-sm-small n)) toolNames)}")
+      "missing under system-manager: ${
+        builtins.toJSON (lib.filter (n: !(hasTool cfg-sm-small n)) toolNames)
+      }"
+    )
 
     (check "backend-parity/create-and-update-are-never-systemd-units-under-system-manager-either"
-      (!(cfg-sm-small.systemd.services ? "nixvault-create") && !(cfg-sm-small.systemd.services ? "nixvault-update"))
-      "nixvault-create/nixvault-update must never be reachable from system-manager's systemd surface either -- both need a human-known passphrase")
+      (
+        !(cfg-sm-small.systemd.services ? "nixvault-create")
+        && !(cfg-sm-small.systemd.services ? "nixvault-update")
+      )
+      "nixvault-create/nixvault-update must never be reachable from system-manager's systemd surface either -- both need a human-known passphrase"
+    )
 
-    (check "backend-parity/assemble-and-verify-timers-render-on-system-manager-too"
-      (cfg-sm-small.systemd.timers ? "nixvault-assemble" && cfg-sm-small.systemd.timers ? "nixvault-verify")
-      "system-manager timers: ${builtins.toJSON (lib.attrNames cfg-sm-small.systemd.timers)}")
+    (check "backend-parity/assemble-and-verify-timers-render-on-system-manager-too" (
+      cfg-sm-small.systemd.timers ? "nixvault-assemble" && cfg-sm-small.systemd.timers ? "nixvault-verify"
+    ) "system-manager timers: ${builtins.toJSON (lib.attrNames cfg-sm-small.systemd.timers)}")
 
     (check "backend-parity/header-pull-service-and-timer-render-on-system-manager-too"
-      (cfg-sm-header-pull.systemd.services ? "nixvault-header-pull-example-publisher"
-        && cfg-sm-header-pull.systemd.timers ? "nixvault-header-pull-example-publisher")
-      "system-manager systemd.services: ${builtins.toJSON (lib.attrNames cfg-sm-header-pull.systemd.services)}, systemd.timers: ${builtins.toJSON (lib.attrNames cfg-sm-header-pull.systemd.timers)}")
+      (
+        cfg-sm-header-pull.systemd.services ? "nixvault-header-pull-example-publisher"
+        && cfg-sm-header-pull.systemd.timers ? "nixvault-header-pull-example-publisher"
+      )
+      "system-manager systemd.services: ${builtins.toJSON (lib.attrNames cfg-sm-header-pull.systemd.services)}, systemd.timers: ${builtins.toJSON (lib.attrNames cfg-sm-header-pull.systemd.timers)}"
+    )
   ];
 
   results = [
     # --- 1. no default is a hard failure, never a silent guess ---------------------------------
-    (check "tier/unset-fails-the-build"
-      (nixosBuildFails { nixvault.enable = true; nixvault.device = "/dev/disk/by-id/test"; })
-      "expected enabling with no tier to fail the build, but it succeeded")
+    (check "tier/unset-fails-the-build" (nixosBuildFails {
+      nixvault.enable = true;
+      nixvault.device = "/dev/disk/by-id/test";
+    }) "expected enabling with no tier to fail the build, but it succeeded")
 
-    (check "device/unset-fails-the-build"
-      (nixosBuildFails { nixvault.enable = true; nixvault.tier = "small"; })
-      "expected enabling with no device to fail the build, but it succeeded")
+    (check "device/unset-fails-the-build" (nixosBuildFails {
+      nixvault.enable = true;
+      nixvault.tier = "small";
+    }) "expected enabling with no device to fail the build, but it succeeded")
 
-    (check "disabled/no-tier-or-device-still-builds"
-      (!(nixosBuildFails { nixvault.enable = false; }))
-      "a disabled module should never need tier or device -- both assertions are gated on enable")
+    (check "disabled/no-tier-or-device-still-builds" (
+      !(nixosBuildFails { nixvault.enable = false; })
+    ) "a disabled module should never need tier or device -- both assertions are gated on enable")
 
     # --- 2. each tier resolves to exactly what lib/manifest.nix says ---------------------------
     (check "tiers/small-categories-match-the-manifest"
       (sorted cfg-small.nixvault.manifestCategories == sorted manifest.tiers.small.categories)
-      "got: ${builtins.toJSON (sorted cfg-small.nixvault.manifestCategories)}, expected: ${builtins.toJSON (sorted manifest.tiers.small.categories)}")
+      "got: ${builtins.toJSON (sorted cfg-small.nixvault.manifestCategories)}, expected: ${builtins.toJSON (sorted manifest.tiers.small.categories)}"
+    )
 
-    (check "tiers/small-budget-is-500"
-      (cfg-small.nixvault.budgetMiB == 500)
-      "got: ${toString cfg-small.nixvault.budgetMiB}")
+    (check "tiers/small-budget-is-500" (
+      cfg-small.nixvault.budgetMiB == 500
+    ) "got: ${toString cfg-small.nixvault.budgetMiB}")
 
     (check "tiers/medium-categories-match-the-manifest"
       (sorted cfg-medium.nixvault.manifestCategories == sorted manifest.tiers.medium.categories)
-      "got: ${builtins.toJSON (sorted cfg-medium.nixvault.manifestCategories)}, expected: ${builtins.toJSON (sorted manifest.tiers.medium.categories)}")
+      "got: ${builtins.toJSON (sorted cfg-medium.nixvault.manifestCategories)}, expected: ${builtins.toJSON (sorted manifest.tiers.medium.categories)}"
+    )
 
-    (check "tiers/medium-budget-is-4096"
-      (cfg-medium.nixvault.budgetMiB == 4096)
-      "got: ${toString cfg-medium.nixvault.budgetMiB}")
+    (check "tiers/medium-budget-is-4096" (
+      cfg-medium.nixvault.budgetMiB == 4096
+    ) "got: ${toString cfg-medium.nixvault.budgetMiB}")
 
     (check "tiers/medium-is-strictly-wider-than-small"
-      (lib.all (c: builtins.elem c cfg-medium.nixvault.manifestCategories) cfg-small.nixvault.manifestCategories)
-      "medium dropped a category small has: ${builtins.toJSON (lib.filter (c: !(builtins.elem c cfg-medium.nixvault.manifestCategories)) cfg-small.nixvault.manifestCategories)}")
+      (lib.all (
+        c: builtins.elem c cfg-medium.nixvault.manifestCategories
+      ) cfg-small.nixvault.manifestCategories)
+      "medium dropped a category small has: ${
+        builtins.toJSON (
+          lib.filter (
+            c: !(builtins.elem c cfg-medium.nixvault.manifestCategories)
+          ) cfg-small.nixvault.manifestCategories
+        )
+      }"
+    )
 
     # --- 3. luksVolumes names must be unique -----------------------------------------------------
-    (check "luksVolumes/duplicate-names-fail-the-build"
-      (nixosBuildFails (lib.recursiveUpdate validBase {
+    (check "luksVolumes/duplicate-names-fail-the-build" (nixosBuildFails (
+      lib.recursiveUpdate validBase {
         nixvault.luksVolumes = [
-          { name = "example"; device = "/dev/disk/by-id/a"; }
-          { name = "example"; device = "/dev/disk/by-id/b"; }
+          {
+            name = "example";
+            device = "/dev/disk/by-id/a";
+          }
+          {
+            name = "example";
+            device = "/dev/disk/by-id/b";
+          }
         ];
-      }))
-      "expected duplicate luksVolumes names to fail the build, but it succeeded")
+      }
+    )) "expected duplicate luksVolumes names to fail the build, but it succeeded")
 
-    (check "luksVolumes/unique-names-build-fine"
-      (
-        !(nixosBuildFails (lib.recursiveUpdate validBase {
+    (check "luksVolumes/unique-names-build-fine" (
+      !(nixosBuildFails (
+        lib.recursiveUpdate validBase {
           nixvault.luksVolumes = [
-            { name = "example-a"; device = "/dev/disk/by-id/a"; }
-            { name = "example-b"; device = "/dev/disk/by-id/b"; }
+            {
+              name = "example-a";
+              device = "/dev/disk/by-id/a";
+            }
+            {
+              name = "example-b";
+              device = "/dev/disk/by-id/b";
+            }
           ];
-        }))
-      )
-      "unique luksVolumes names should never fail the build")
+        }
+      ))
+    ) "unique luksVolumes names should never fail the build")
 
     # --- 3b. headerBackupPull -- the LUKS header TRANSPORT, and its own name uniqueness --------
-    (check "headerBackupPull/duplicate-names-fail-the-build"
-      (nixosBuildFails (lib.recursiveUpdate validBase {
-        nixvault.headerBackupPull = [ examplePull examplePull ];
-      }))
-      "expected duplicate headerBackupPull names to fail the build, but it succeeded")
+    (check "headerBackupPull/duplicate-names-fail-the-build" (nixosBuildFails (
+      lib.recursiveUpdate validBase {
+        nixvault.headerBackupPull = [
+          examplePull
+          examplePull
+        ];
+      }
+    )) "expected duplicate headerBackupPull names to fail the build, but it succeeded")
 
-    (check "headerBackupPull/unique-names-build-fine"
-      (
-        !(nixosBuildFails (lib.recursiveUpdate validBase {
+    (check "headerBackupPull/unique-names-build-fine" (
+      !(nixosBuildFails (
+        lib.recursiveUpdate validBase {
           nixvault.headerBackupPull = [
             examplePull
             (examplePull // { name = "example-publisher-2"; })
           ];
-        }))
-      )
-      "unique headerBackupPull names should never fail the build")
+        }
+      ))
+    ) "unique headerBackupPull names should never fail the build")
 
     (check "headerBackupPull/renders-its-own-service-and-timer"
-      (cfg-header-pull.systemd.services ? "nixvault-header-pull-example-publisher"
-        && cfg-header-pull.systemd.timers ? "nixvault-header-pull-example-publisher")
-      "systemd.services: ${builtins.toJSON (lib.attrNames cfg-header-pull.systemd.services)}, systemd.timers: ${builtins.toJSON (lib.attrNames cfg-header-pull.systemd.timers)}")
+      (
+        cfg-header-pull.systemd.services ? "nixvault-header-pull-example-publisher"
+        && cfg-header-pull.systemd.timers ? "nixvault-header-pull-example-publisher"
+      )
+      "systemd.services: ${builtins.toJSON (lib.attrNames cfg-header-pull.systemd.services)}, systemd.timers: ${builtins.toJSON (lib.attrNames cfg-header-pull.systemd.timers)}"
+    )
 
     (check "headerBackupPull/timer-uses-the-entry-s-own-schedule-not-nixvault-schedule"
-      (cfg-header-pull.systemd.timers."nixvault-header-pull-example-publisher".timerConfig.OnCalendar == "daily")
-      "got: ${cfg-header-pull.systemd.timers."nixvault-header-pull-example-publisher".timerConfig.OnCalendar or "MISSING"}")
+      (
+        cfg-header-pull.systemd.timers."nixvault-header-pull-example-publisher".timerConfig.OnCalendar
+        == "daily"
+      )
+      "got: ${
+        cfg-header-pull.systemd.timers."nixvault-header-pull-example-publisher".timerConfig.OnCalendar
+          or "MISSING"
+      }"
+    )
 
     (check "headerBackupPull/ordered-before-assemble-when-assemble-is-enabled"
-      (lib.elem "nixvault-assemble.service" cfg-header-pull.systemd.services."nixvault-header-pull-example-publisher".before)
-      "before: ${builtins.toJSON (cfg-header-pull.systemd.services."nixvault-header-pull-example-publisher".before or [ ])}")
+      (lib.elem "nixvault-assemble.service"
+        cfg-header-pull.systemd.services."nixvault-header-pull-example-publisher".before
+      )
+      "before: ${
+        builtins.toJSON (
+          cfg-header-pull.systemd.services."nixvault-header-pull-example-publisher".before or [ ]
+        )
+      }"
+    )
 
     (check "headerBackupPull/no-assemble-ordering-when-assemble-disabled"
-      (cfg-header-pull-no-assemble.systemd.services."nixvault-header-pull-example-publisher".before == [ ])
-      "expected no Before= ordering once nixvault.assemble.enable is false: ${builtins.toJSON (cfg-header-pull-no-assemble.systemd.services."nixvault-header-pull-example-publisher".before or [ ])}")
+      (
+        cfg-header-pull-no-assemble.systemd.services."nixvault-header-pull-example-publisher".before == [ ]
+      )
+      "expected no Before= ordering once nixvault.assemble.enable is false: ${
+        builtins.toJSON (
+          cfg-header-pull-no-assemble.systemd.services."nixvault-header-pull-example-publisher".before or [ ]
+        )
+      }"
+    )
 
     (check "headerBackupPull/installed-as-a-hand-runnable-tool-too"
       (hasTool cfg-header-pull "nixvault-header-pull-example-publisher")
-      "nixvault-header-pull-example-publisher should be in environment.systemPackages, same as every other nixvault tool")
+      "nixvault-header-pull-example-publisher should be in environment.systemPackages, same as every other nixvault tool"
+    )
 
     # --- 4. every tool is installed by default, and the escape hatches actually remove one ------
-    (check "packages/all-five-tools-present-by-default"
-      (lib.all (n: hasTool cfg-small n) toolNames)
-      "missing: ${builtins.toJSON (lib.filter (n: !(hasTool cfg-small n)) toolNames)}")
+    (check "packages/all-five-tools-present-by-default" (lib.all (
+      n: hasTool cfg-small n
+    ) toolNames) "missing: ${builtins.toJSON (lib.filter (n: !(hasTool cfg-small n)) toolNames)}")
 
-    (check "packages/exportTool-off-removes-only-the-export-tool"
-      (!(hasTool cfg-no-export "nixvault-export-offsite")
-        && lib.all (n: hasTool cfg-no-export n) (lib.filter (n: n != "nixvault-export-offsite") toolNames))
-      "exportTool.enable = false should remove exactly nixvault-export-offsite")
+    (check "packages/exportTool-off-removes-only-the-export-tool" (
+      !(hasTool cfg-no-export "nixvault-export-offsite")
+      && lib.all (n: hasTool cfg-no-export n) (lib.filter (n: n != "nixvault-export-offsite") toolNames)
+    ) "exportTool.enable = false should remove exactly nixvault-export-offsite")
 
-    (check "packages/disabled-installs-nothing"
-      (!(lib.any (p: lib.hasInfix "nixvault" (p.name or "")) cfg-disabled.environment.systemPackages))
-      "nixvault.enable = false still installed a nixvault tool")
+    (check "packages/disabled-installs-nothing" (
+      !(lib.any (p: lib.hasInfix "nixvault" (p.name or "")) cfg-disabled.environment.systemPackages)
+    ) "nixvault.enable = false still installed a nixvault tool")
 
     # --- 5. nixvault-create and nixvault-update are NEVER systemd units, in any configuration ---
     (check "lifecycle/create-is-never-a-systemd-unit"
-      (!(cfg-small.systemd.services ? "nixvault-create") && !(cfg-medium.systemd.services ? "nixvault-create"))
-      "nixvault-create must never be reachable from a timer or a oneshot -- it mints a brand-new passphrase")
+      (
+        !(cfg-small.systemd.services ? "nixvault-create")
+        && !(cfg-medium.systemd.services ? "nixvault-create")
+      )
+      "nixvault-create must never be reachable from a timer or a oneshot -- it mints a brand-new passphrase"
+    )
 
     (check "lifecycle/update-is-never-a-systemd-unit"
-      (!(cfg-small.systemd.services ? "nixvault-update") && !(cfg-medium.systemd.services ? "nixvault-update"))
-      "nixvault-update must never be reachable from a timer or a oneshot -- it needs the operator's passphrase interactively")
+      (
+        !(cfg-small.systemd.services ? "nixvault-update")
+        && !(cfg-medium.systemd.services ? "nixvault-update")
+      )
+      "nixvault-update must never be reachable from a timer or a oneshot -- it needs the operator's passphrase interactively"
+    )
 
     # --- 6. assemble.enable is the one thing that toggles the assemble timer/service ------------
-    (check "assemble/disabled-removes-its-service-and-timer"
-      (!(cfg-no-assemble.systemd.services ? "nixvault-assemble") && !(cfg-no-assemble.systemd.timers ? "nixvault-assemble"))
-      "assemble.enable = false should remove both nixvault-assemble.service and its timer")
+    (check "assemble/disabled-removes-its-service-and-timer" (
+      !(cfg-no-assemble.systemd.services ? "nixvault-assemble")
+      && !(cfg-no-assemble.systemd.timers ? "nixvault-assemble")
+    ) "assemble.enable = false should remove both nixvault-assemble.service and its timer")
 
-    (check "assemble/disabled-still-keeps-verify"
-      (cfg-no-assemble.systemd.services ? "nixvault-verify" && cfg-no-assemble.systemd.timers ? "nixvault-verify")
-      "verify must not depend on assemble.enable -- staleness checking is independent of auto-assembly")
+    (check "assemble/disabled-still-keeps-verify" (
+      cfg-no-assemble.systemd.services ? "nixvault-verify"
+      && cfg-no-assemble.systemd.timers ? "nixvault-verify"
+    ) "verify must not depend on assemble.enable -- staleness checking is independent of auto-assembly")
 
     # --- 7. sources outside the active tier warn, never silently drop --------------------------
-    (check "warnings/out-of-tier-source-warns"
-      (lib.any (w: lib.hasInfix "knowledgeTree" w) cfg-warn.warnings)
-      "warnings: ${builtins.toJSON cfg-warn.warnings}")
+    (check "warnings/out-of-tier-source-warns" (lib.any (
+      w: lib.hasInfix "knowledgeTree" w
+    ) cfg-warn.warnings) "warnings: ${builtins.toJSON cfg-warn.warnings}")
 
-    (check "warnings/in-tier-source-is-silent"
-      (cfg-nowarn.warnings == [ ])
-      "warnings: ${builtins.toJSON cfg-nowarn.warnings}")
+    (check "warnings/in-tier-source-is-silent" (
+      cfg-nowarn.warnings == [ ]
+    ) "warnings: ${builtins.toJSON cfg-nowarn.warnings}")
 
     # --- 8. fact-wiring: lib.probeFact through the real module, not just lib/facts.nix's own ----
-    (check "fact-wiring/no-nixstorage-composed-has-no-warnings"
-      (cfg-small.warnings == [ ])
-      "got warnings=${builtins.toJSON cfg-small.warnings}, expected none: state (a) -- nixstorage never imported at all -- must stay silent (cfg-small sets nixvault.device directly, never deviceFromLayout/fromDisk)")
+    (check "fact-wiring/no-nixstorage-composed-has-no-warnings" (cfg-small.warnings == [ ])
+      "got warnings=${builtins.toJSON cfg-small.warnings}, expected none: state (a) -- nixstorage never imported at all -- must stay silent (cfg-small sets nixvault.device directly, never deviceFromLayout/fromDisk)"
+    )
 
     (check "fact-wiring/nixstorage-faithful-has-no-warnings"
       (cfg-facts-nixstorage-faithful.warnings == [ ])
-      "got warnings=${builtins.toJSON cfg-facts-nixstorage-faithful.warnings}, expected none: nixstorage composed with its real, un-renamed shape must produce zero warnings")
+      "got warnings=${builtins.toJSON cfg-facts-nixstorage-faithful.warnings}, expected none: nixstorage composed with its real, un-renamed shape must produce zero warnings"
+    )
 
     (check "fact-wiring/nixstorage-layout-images-renamed-warns-exactly-once"
       (
-        let w = cfg-facts-layout-renamed.warnings; in
+        let
+          w = cfg-facts-layout-renamed.warnings;
+        in
         lib.length w == 1
         && lib.hasInfix "nixstorage.layout.images" (lib.head w)
         && lib.hasInfix "nixstorage" (lib.head w)
       )
-      "got warnings=${builtins.toJSON cfg-facts-layout-renamed.warnings}, expected exactly one, naming nixstorage.layout.images -- the decoy renames it to nixstorage.layout.partitions while nixstorage itself IS composed, and nixvault.deviceFromLayout is unset, so nothing but the probe itself can be the source")
+      "got warnings=${builtins.toJSON cfg-facts-layout-renamed.warnings}, expected exactly one, naming nixstorage.layout.images -- the decoy renames it to nixstorage.layout.partitions while nixstorage itself IS composed, and nixvault.deviceFromLayout is unset, so nothing but the probe itself can be the source"
+    )
 
     (check "fact-wiring/nixstorage-layout-images-renamed-does-not-fail-the-build"
       (!(nixosBuildFails (lib.recursiveUpdate validBase { imports = [ nixstorageLayoutRenamedStub ]; })))
-      "state (c) must warn, not fail the build -- lib.probeFact defaults to mode = \"warn\", never \"assert\", for these two reads")
+      "state (c) must warn, not fail the build -- lib.probeFact defaults to mode = \"warn\", never \"assert\", for these two reads"
+    )
 
     (check "fact-wiring/nixstorage-disks-renamed-warns-exactly-once"
       (
-        let w = cfg-facts-disks-renamed.warnings; in
+        let
+          w = cfg-facts-disks-renamed.warnings;
+        in
         lib.length w == 1
         && lib.hasInfix "nixstorage.disks" (lib.head w)
         && lib.hasInfix "nixstorage" (lib.head w)
       )
-      "got warnings=${builtins.toJSON cfg-facts-disks-renamed.warnings}, expected exactly one, naming nixstorage.disks -- the decoy renames it to nixstorage.blockDevices while nixstorage itself IS composed, and no luksVolumes entry sets fromDisk, so nothing but the probe itself can be the source")
+      "got warnings=${builtins.toJSON cfg-facts-disks-renamed.warnings}, expected exactly one, naming nixstorage.disks -- the decoy renames it to nixstorage.blockDevices while nixstorage itself IS composed, and no luksVolumes entry sets fromDisk, so nothing but the probe itself can be the source"
+    )
 
-    (check "fact-wiring/nixstorage-disks-renamed-does-not-fail-the-build"
-      (!(nixosBuildFails (lib.recursiveUpdate validBase { imports = [ nixstorageDisksRenamedStub ]; })))
-      "state (c) must warn, not fail the build, same as the layout.images case above")
+    (check "fact-wiring/nixstorage-disks-renamed-does-not-fail-the-build" (
+      !(nixosBuildFails (lib.recursiveUpdate validBase { imports = [ nixstorageDisksRenamedStub ]; }))
+    ) "state (c) must warn, not fail the build, same as the layout.images case above")
   ]
   ++ backendParityChecks;
 
@@ -390,26 +504,26 @@ let
 
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
 in
-if failed != [ ]
-then
+if failed != [ ] then
   throw ''
     nixvault eval-tests FAILED (${toString (builtins.length failed)}/${toString (builtins.length results)}):
     ${report}
   ''
-else {
-  # Depending on `passedCount` forces `results`, so the tests genuinely run under `nix flake check`
-  # rather than merely being defined.
-  eval-tests = pkgs.runCommand "nixvault-eval-tests"
-    { passedCount = toString (builtins.length results); }
-    ''
-      echo "all $passedCount nixvault eval tests passed"
-      touch $out
-    '';
+else
+  {
+    # Depending on `passedCount` forces `results`, so the tests genuinely run under `nix flake check`
+    # rather than merely being defined.
+    eval-tests =
+      pkgs.runCommand "nixvault-eval-tests" { passedCount = toString (builtins.length results); }
+        ''
+          echo "all $passedCount nixvault eval tests passed"
+          touch $out
+        '';
 
-  # The one REAL runtime test: a pkgs.testers.nixosTest, the house pattern nixram's
-  # swappiness-relief-vm-test.nix and nixrescue's checks/ already proved out in this repo family --
-  # see that file's own header for exactly what it exercises and why.
-  lifecycle-vm-test = import ./lifecycle-vm-test.nix {
-    inherit pkgs nixvaultModule;
-  };
-}
+    # The one REAL runtime test: a pkgs.testers.nixosTest, the house pattern nixram's
+    # swappiness-relief-vm-test.nix and nixrescue's checks/ already proved out in this repo family --
+    # see that file's own header for exactly what it exercises and why.
+    lifecycle-vm-test = import ./lifecycle-vm-test.nix {
+      inherit pkgs nixvaultModule;
+    };
+  }

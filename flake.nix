@@ -70,10 +70,22 @@
     };
   };
 
-  outputs = { self, nixpkgs, system-manager, nixfs, nixhost, nixidy, nixk3s }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      system-manager,
+      nixfs,
+      nixhost,
+      nixidy,
+      nixk3s,
+    }:
     let
       lib = nixpkgs.lib;
-      supportedSystems = [ "x86_64-linux" "aarch64-linux" ];
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       forAllSystems = lib.genAttrs supportedSystems;
       pkgsFor = system: import nixpkgs { inherit system; };
 
@@ -156,7 +168,8 @@
       # them should not have to learn a different noun per repository.
       lib.applications = (import ./lib/archives.nix { }).archives;
 
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         let
           pkgs = pkgsFor system;
           clusterArgs = {
@@ -167,7 +180,12 @@
           };
         in
         import ./checks {
-          inherit pkgs lib nixpkgs system;
+          inherit
+            pkgs
+            lib
+            nixpkgs
+            system
+            ;
           nixvaultModule = self.nixosModules.nixvault;
           systemManagerLib = system-manager.lib;
         }
@@ -184,8 +202,9 @@
           # The manifests that actually come out, read back off the rendered bytes rather than off
           # the options that produced them.
           cluster-render = import ./checks/cluster-render.nix clusterArgs;
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixpkgs-fmt);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
 }

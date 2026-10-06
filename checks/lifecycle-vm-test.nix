@@ -89,7 +89,10 @@ pkgs.testers.nixosTest {
       # vault is not itself, proving nixvault-assemble's `cryptsetup luksHeaderBackup` pipeline for
       # real rather than trusting it renders correctly and stopping there.
       luksVolumes = [
-        { name = "test-volume"; device = "/root/dummy-encrypted.img"; }
+        {
+          name = "test-volume";
+          device = "/root/dummy-encrypted.img";
+        }
       ];
 
       # One static category with real, checkable content -- enough to prove the manifest actually
@@ -129,7 +132,11 @@ pkgs.testers.nixosTest {
     # device-mapper target. Same explicit list rescue-vm-test.nix uses, for the same reason: not
     # built into every kernel config profile, and a missing module here would fail this test for a
     # reason that has nothing to do with what it is actually checking.
-    boot.kernelModules = [ "f2fs" "dm-crypt" "dm_mod" ];
+    boot.kernelModules = [
+      "f2fs"
+      "dm-crypt"
+      "dm_mod"
+    ];
 
     virtualisation.memorySize = 1024;
     virtualisation.cores = 2;

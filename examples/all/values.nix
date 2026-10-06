@@ -29,7 +29,10 @@
   # and what a role IS numerically. Both are invented here.
   nixk3s.appPlatform = {
     hostPathNodeSelector."kubernetes.io/hostname" = "example-node";
-    identities.example-archivist = { uid = 4242; gid = 4242; };
+    identities.example-archivist = {
+      uid = 4242;
+      gid = 4242;
+    };
   };
 
   nixvault.clusterPlatform = {

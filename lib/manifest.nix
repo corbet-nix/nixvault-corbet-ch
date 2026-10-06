@@ -169,7 +169,11 @@ let
     # docs.
     medium = {
       budgetMiB = 4096;
-      categories = smallCategories ++ [ "knowledgeTree" "repoSources" "repoDocs" ];
+      categories = smallCategories ++ [
+        "knowledgeTree"
+        "repoSources"
+        "repoDocs"
+      ];
     };
   };
 in
@@ -179,9 +183,9 @@ in
   categoryNames = builtins.attrNames categories;
   tierNames = builtins.attrNames tiers;
 
-  generatedCategories =
-    builtins.filter (c: categories.${c}.generated) (builtins.attrNames categories);
+  generatedCategories = builtins.filter (c: categories.${c}.generated) (
+    builtins.attrNames categories
+  );
 
-  staticCategories =
-    builtins.filter (c: !categories.${c}.generated) (builtins.attrNames categories);
+  staticCategories = builtins.filter (c: !categories.${c}.generated) (builtins.attrNames categories);
 }
