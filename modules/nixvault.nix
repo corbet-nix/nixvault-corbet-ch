@@ -447,6 +447,29 @@ let
     }
   '';
 
+  # Copy one static source into the staging tree. The sources are LIVE trees (the knowledge tree is a set of
+  # git checkouts that a daemon indexes), so a transient file can vanish between the directory listing and the
+  # read: git's `.git/*.lock` files, cfetch's `.git/cfetch-repository.lock`. A plain `cp -a` then exits 1
+  # ("cannot stat") and, under `set -e`, fails the whole run: three failed activations on corbet-server
+  # (2026-10-18/19) that the deploy receiver rolled back. This copies with rsync instead: git's transient lock
+  # files are never staged (they are no data), and a file that vanishes mid-copy is tolerated (rsync exit 24);
+  # every other error stays fatal. Like `cp -a SRC DEST/`, the source lands as DEST/<basename SRC>.
+  stageCopyFn = ''
+    nixvault_stage_copy() {
+      local src="$1" dest="$2" rc=0
+      src="''${src%/}"
+      rsync -a --no-owner --no-group \
+        --exclude='.git/*.lock' --exclude='.git/**/*.lock' \
+        "$src" "$dest/" || rc=$?
+      if [ "$rc" -eq 24 ]; then
+        echo "nixvault-assemble: note: files vanished while copying '$src' (live tree); staged the rest" >&2
+      elif [ "$rc" -ne 0 ]; then
+        echo "nixvault-assemble: copying '$src' failed (rsync exit $rc)" >&2
+        return "$rc"
+      fi
+    }
+  '';
+
   # ── The scripts ──────────────────────────────────────────────────────────────────────────────
   assembleScript = pkgs.writeShellApplication {
     name = "nixvault-assemble";
@@ -454,11 +477,13 @@ let
       pkgs.cryptsetup
       pkgs.coreutils
       pkgs.findutils
+      pkgs.rsync
     ];
     text = ''
       set -euo pipefail
 
       ${treeHashFn}
+      ${stageCopyFn}
 
       # BUILD INTO A SIBLING, SWAP AT THE END -- never populate the live tree in place.
       #
@@ -529,7 +554,7 @@ let
         echo "nixvault-assemble: staging category '${cat}'..."
         install -d -m 0700 "$staging/${cat}"
         ${lib.concatMapStringsSep "\n" (
-          src: ''cp -a --no-preserve=ownership "${src}" "$staging/${cat}/"''
+          src: ''nixvault_stage_copy "${src}" "$staging/${cat}"''
         ) cfg.sources.${cat}}
       '') activeStaticCategories}
 

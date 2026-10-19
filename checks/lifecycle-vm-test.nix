@@ -99,7 +99,12 @@ pkgs.testers.nixosTest {
       # reaches the f2fs filesystem unmodified; the other small-tier categories (besides
       # recoveryKeys below) are left empty (no error, see mkSourceOption) since this test's job is
       # the LIFECYCLE, not the manifest's breadth.
-      sources.runbook = [ "/root/test-runbook.txt" ];
+      sources.runbook = [
+        "/root/test-runbook.txt"
+        # A live git checkout, as the knowledge tree is: its transient `.git/*.lock` files must never be staged
+        # (see nixvault_stage_copy), while an ordinary `*.lock` file elsewhere in the tree is data and must be.
+        "/root/test-checkout"
+      ];
 
       # A large, incompressible "bulk" stand-in (random bytes, never touched again after it is
       # created) -- exists purely so the INCREMENTALITY subtest near the end of this file has a
@@ -170,8 +175,14 @@ pkgs.testers.nixosTest {
         # The incompressible "bulk" file the INCREMENTALITY subtest measures against later --
         # created once, here, and never touched again for the rest of this test.
         machine.succeed("dd if=/dev/urandom of=/root/test-bulk-file.bin bs=1M count=8 status=none")
+        machine.succeed("mkdir -p /root/test-checkout/.git/refs/heads && echo ref > /root/test-checkout/.git/HEAD")
+        machine.succeed("touch /root/test-checkout/.git/index.lock /root/test-checkout/.git/cfetch-repository.lock /root/test-checkout/.git/refs/heads/main.lock")
+        machine.succeed("echo pinned > /root/test-checkout/flake.lock")
         machine.succeed("nixvault-assemble")
         machine.succeed("test -d /var/lib/nixvault/stage")
+        machine.succeed("test -e /var/lib/nixvault/stage/runbook/test-checkout/.git/HEAD")
+        machine.succeed("test -e /var/lib/nixvault/stage/runbook/test-checkout/flake.lock")
+        machine.fail("find /var/lib/nixvault/stage/runbook/test-checkout/.git -name '*.lock' | grep .")
         machine.succeed("test -e /var/lib/nixvault/stage/recoveryKeys/test-bulk-file.bin")
         machine.succeed("test -e /var/lib/nixvault/staged-hash")
 
