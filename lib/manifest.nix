@@ -93,6 +93,26 @@ let
       generated = false;
     };
 
+    sshHostKeys = {
+      summary = "the host's SSH server identity keys, so a rescue system presents the SAME host key";
+      detail = ''
+        An SSH daemon's host keys are the host's cryptographic identity on the wire: clients
+        record them in known_hosts, pin them, and an SSH certificate authority signs them. A
+        rescue or repaired system that comes up without them presents a NEW key, so every client
+        that already knows the machine warns or refuses -- at exactly the moment the operator is
+        least able to sort out why.
+
+        Those keys live in the machine's own root filesystem (conventionally /etc/ssh), which is
+        the thing that is gone when the rescue boots. A vault on removable media is reachable with
+        every pool dead, so it is the only place this identity can live and still be there when it
+        is needed. The PRIVATE keys belong here, never just the `.pub` files: the public half is
+        derived from the private one, never the reverse.
+
+        Tiny (a few KiB) and high-value. Both tiers pack it.
+      '';
+      generated = false;
+    };
+
     secureBootPki = {
       summary = "the Secure Boot signing keys (PK/KEK/db) needed to re-sign a boot chain after a board swap";
       detail = ''
@@ -152,6 +172,7 @@ let
     "sopsAgeKeys"
     "recoveryKeys"
     "overlayIdentity"
+    "sshHostKeys"
     "secureBootPki"
     "runbook"
   ];
