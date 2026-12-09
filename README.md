@@ -395,6 +395,18 @@ generated from that configuration.
 | `.ci/` | CI check selection (`ccid.toml`), job definitions, and the cached check runner. |
 | `.forgejo/workflows/` | Generated Forgejo workflow adapters for `ci` and `heavy`. |
 
+## Design direction
+
+Design decisions for the system this repository is part of. Items under "Planned" are not built yet.
+
+- Secrets are kept in sops and served at runtime by OpenBao through External Secrets.
+- Every credential has two independent copies.
+- Data leaves for third-party storage only client-side encrypted.
+
+Planned:
+
+- Disk encryption is handled by nixluks and nixvault.
+
 ## Licence
 
 Outbound licence is `MIT OR Apache-2.0`. See `LICENSE-MIT` and `LICENSE-APACHE`; every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.
