@@ -280,10 +280,11 @@ let
   # real host, the same handful of physical disks, with nothing asserting any two of them agreed.
   # nixstorage's layout module is the one that WRITES PARTITION TABLES, so a drifted string here
   # means a layout run and a nixvault-create/-update run could disagree about which disk is
-  # which. Separately, and just as real: on 2026-07-29 a reboot moved a rescue stick from sdr to
-  # sdq while a blank 239 GiB drive took over sdr -- a table, or a header-backup run, aimed at
-  # the remembered LETTER would have hit the wrong disk entirely. Stable `by-*` paths, resolved
-  # by NAME through nixstorage rather than retyped, are what keeps that from happening again.
+  # which. Separately, and just as real: a reboot can move a rescue stick from one `sdX`
+  # letter to another while a blank drive takes over the old one -- a table, or a header-backup
+  # run, aimed at the remembered LETTER would have hit the wrong disk entirely. Stable `by-*`
+  # paths, resolved by NAME through nixstorage rather than retyped, are what keeps that from
+  # happening again.
   #
   # Two separate device facts live in this module, and they deliberately resolve from TWO
   # DIFFERENT nixstorage tables, because they are two different KINDS of device:
@@ -450,8 +451,8 @@ let
   # Copy one static source into the staging tree. The sources are LIVE trees (the knowledge tree is a set of
   # git checkouts that a daemon indexes), so a transient file can vanish between the directory listing and the
   # read: git's `.git/*.lock` files, cfetch's `.git/cfetch-repository.lock`. A plain `cp -a` then exits 1
-  # ("cannot stat") and, under `set -e`, fails the whole run: three failed activations on corbet-server
-  # (2026-10-18/19) that the deploy receiver rolled back. This copies with rsync instead: git's transient lock
+  # ("cannot stat") and, under `set -e`, fails the whole run: failed activations that the deploy
+  # receiver rolled back. This copies with rsync instead: git's transient lock
   # files are never staged (they are no data), and a file that vanishes mid-copy is tolerated (rsync exit 24);
   # every other error stays fatal. Like `cp -a SRC DEST/`, the source lands as DEST/<basename SRC>.
   stageCopyFn = ''
